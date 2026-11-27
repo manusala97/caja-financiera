@@ -3664,42 +3664,101 @@ function LoginScreen({ onLogin }) {
   const [pass, setPass] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [focusEmail, setFocusEmail] = useState(false);
+  const [focusPass, setFocusPass] = useState(false);
 
   async function handleLogin(e) {
     e.preventDefault();
-    if(!email||!pass) { setError("Completa email y contrasena"); return; }
+    if(!email||!pass) { setError("Completá email y contraseña"); return; }
     setLoading(true); setError("");
     const { error:err } = await SB.auth.signInWithPassword({ email, password:pass });
-    if (err) { setError("Email o contrasena incorrectos"); setLoading(false); }
+    if (err) { setError("Email o contraseña incorrectos"); setLoading(false); }
     else { onLogin(); }
   }
 
+  const inputStyle = (focused) => ({
+    width:"100%", background: focused ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.03)",
+    border: `1px solid ${focused ? "rgba(99,102,241,0.6)" : "rgba(255,255,255,0.08)"}`,
+    borderRadius:10, padding:"12px 14px", color:"#e2e8f0", fontFamily:"inherit",
+    fontSize:14, outline:"none", boxSizing:"border-box",
+    transition:"border-color .15s, background .15s",
+    boxShadow: focused ? "0 0 0 3px rgba(99,102,241,0.12)" : "none",
+  });
+
   return (
-    <div style={{minHeight:"100vh",background:"#07090f",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-      <div style={{width:"100%",maxWidth:380}}>
-        <div style={{textAlign:"center",marginBottom:36}}>
-          <div style={{width:56,height:56,borderRadius:16,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,fontWeight:700,color:"#fff",margin:"0 auto 16px",fontFamily:"'JetBrains Mono',monospace",boxShadow:"0 8px 32px rgba(99,102,241,0.4)"}}>S</div>
-          <div style={{fontSize:20,fontWeight:700,color:"#e2e8f0",fontFamily:"'JetBrains Mono',monospace"}}>STS FINANCIERA</div>
-          <div style={{fontSize:12,color:"#94a3b8",marginTop:4}}>Ingresa tus credenciales para continuar</div>
+    <div style={{
+      minHeight:"100vh", padding:20,
+      background:"radial-gradient(ellipse at 60% 0%, rgba(99,102,241,0.08) 0%, transparent 60%), radial-gradient(ellipse at 20% 100%, rgba(52,211,153,0.06) 0%, transparent 50%), #07090f",
+      display:"flex", alignItems:"center", justifyContent:"center",
+    }}>
+      <div style={{width:"100%", maxWidth:360}}>
+
+        {/* Logo */}
+        <div style={{textAlign:"center", marginBottom:40}}>
+          <div style={{
+            width:60, height:60, borderRadius:18, margin:"0 auto 20px",
+            background:"linear-gradient(135deg,#6366f1 0%,#34d399 100%)",
+            display:"flex", alignItems:"center", justifyContent:"center",
+            fontSize:26, fontWeight:800, color:"#fff",
+            fontFamily:"'JetBrains Mono',monospace",
+            boxShadow:"0 12px 40px rgba(99,102,241,0.35)",
+          }}>S</div>
+          <div style={{fontSize:22, fontWeight:700, color:"#f1f5f9", letterSpacing:.5, marginBottom:6}}>STS Plataforma</div>
+          <div style={{fontSize:12, color:"#475569", letterSpacing:.3}}>Acceso restringido — solo personal autorizado</div>
         </div>
-        <form onSubmit={handleLogin} style={{background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.07)",borderRadius:16,padding:28}}>
-          <div style={{marginBottom:16}}>
-            <label style={{display:"block",fontSize:10,letterSpacing:1.5,color:"#64748b",textTransform:"uppercase",marginBottom:6,fontWeight:600}}>Email</label>
-            <input type="email" value={email} onChange={e=>setEmail(e.target.value)}
-              placeholder="tu@email.com" autoComplete="email"
-              style={{width:"100%",background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:10,padding:"11px 14px",color:"#e2e8f0",fontFamily:"inherit",fontSize:13,outline:"none",boxSizing:"border-box"}}/>
+
+        {/* Card */}
+        <form onSubmit={handleLogin} style={{
+          background:"rgba(255,255,255,0.025)",
+          border:"1px solid rgba(255,255,255,0.07)",
+          borderRadius:20, padding:"28px 28px 24px",
+          boxShadow:"0 24px 64px rgba(0,0,0,0.4)",
+        }}>
+          <div style={{marginBottom:18}}>
+            <label style={{display:"block",fontSize:10,letterSpacing:2,color:"#475569",textTransform:"uppercase",marginBottom:8,fontWeight:700}}>Email</label>
+            <input
+              type="email" value={email} onChange={e=>setEmail(e.target.value)}
+              placeholder="usuario@sts.com" autoComplete="email"
+              onFocus={()=>setFocusEmail(true)} onBlur={()=>setFocusEmail(false)}
+              style={inputStyle(focusEmail)}
+            />
           </div>
-          <div style={{marginBottom:20}}>
-            <label style={{display:"block",fontSize:10,letterSpacing:1.5,color:"#64748b",textTransform:"uppercase",marginBottom:6,fontWeight:600}}>Contrasena</label>
-            <input type="password" value={pass} onChange={e=>setPass(e.target.value)}
+          <div style={{marginBottom:24}}>
+            <label style={{display:"block",fontSize:10,letterSpacing:2,color:"#475569",textTransform:"uppercase",marginBottom:8,fontWeight:700}}>Contraseña</label>
+            <input
+              type="password" value={pass} onChange={e=>setPass(e.target.value)}
               placeholder="••••••••" autoComplete="current-password"
-              style={{width:"100%",background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:10,padding:"11px 14px",color:"#e2e8f0",fontFamily:"inherit",fontSize:13,outline:"none",boxSizing:"border-box"}}/>
+              onFocus={()=>setFocusPass(true)} onBlur={()=>setFocusPass(false)}
+              style={inputStyle(focusPass)}
+            />
           </div>
-          {error&&<div style={{background:"rgba(244,63,94,0.1)",border:"1px solid rgba(244,63,94,0.3)",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#f87171",marginBottom:16}}>{error}</div>}
-          <button type="submit" disabled={loading} style={{width:"100%",padding:13,borderRadius:10,background:"linear-gradient(135deg,rgba(99,102,241,0.3),rgba(52,211,153,0.15))",border:"1px solid rgba(99,102,241,0.5)",color:"#a5b4fc",fontFamily:"inherit",fontSize:13,fontWeight:600,cursor:loading?"not-allowed":"pointer",letterSpacing:1,transition:"all .2s",opacity:loading?0.6:1}}>
-            {loading?"INGRESANDO...":"INGRESAR"}
+
+          {error && (
+            <div style={{
+              background:"rgba(244,63,94,0.08)", border:"1px solid rgba(244,63,94,0.25)",
+              borderRadius:9, padding:"9px 13px", fontSize:12, color:"#f87171", marginBottom:18,
+              display:"flex", alignItems:"center", gap:8,
+            }}>
+              <span style={{fontSize:14}}>⚠</span> {error}
+            </div>
+          )}
+
+          <button type="submit" disabled={loading} style={{
+            width:"100%", padding:"13px 0", borderRadius:11,
+            background: loading ? "rgba(99,102,241,0.2)" : "linear-gradient(135deg,#6366f1,#4f46e5)",
+            border:"none", color:"#fff", fontFamily:"inherit",
+            fontSize:13, fontWeight:700, cursor:loading?"not-allowed":"pointer",
+            letterSpacing:1.5, transition:"all .2s",
+            boxShadow: loading ? "none" : "0 4px 20px rgba(99,102,241,0.4)",
+            opacity: loading ? 0.7 : 1,
+          }}>
+            {loading ? "VERIFICANDO..." : "INGRESAR"}
           </button>
         </form>
+
+        <div style={{textAlign:"center",marginTop:20,fontSize:11,color:"#1e293b"}}>
+          STS © {new Date().getFullYear()}
+        </div>
       </div>
     </div>
   );
@@ -5283,7 +5342,7 @@ function AppInterna({ usuario }) {
   if (cargando) return (
     <div style={{...S.app,display:"flex",alignItems:"center",justifyContent:"center"}}>
       <div style={{textAlign:"center"}}>
-        <div style={{fontSize:10,letterSpacing:4,color:"#4ade80",marginBottom:12}}>CAJA FINANCIERA</div>
+        <div style={{fontSize:10,letterSpacing:4,color:"#4ade80",marginBottom:12}}>STS PLATAFORMA</div>
         <div style={{color:"#64748b"}}>Cargando...</div>
       </div>
     </div>
