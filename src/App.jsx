@@ -4029,7 +4029,7 @@ function AppInterna({ usuario }) {
   const [usdPendiente, setUsdPendiente] = useState({clienteId:"", buscar:"", monto:"", activo:false});
   const [buscarDesglose, setBuscarDesglose] = useState({});
   const [transCC, setTransCC] = useState({activo:false, destino:"", buscar:"", monto:"", moneda:"ARS", pctOrigen:"", pctDestino:"", fecha:""});
-  const [comTransf, setComTransf] = useState({activo:false, montoEnviado:"", pct:"", montoComision:"", nota:""});
+  const [comTransf, setComTransf] = useState({activo:false, moneda:"ARS", montoEnviado:"", pct:"", montoComision:"", nota:""});
   const [convertirCC, setConvertirCC] = useState({activo:false, monedaOrigen:"USD", monedaDestino:"ARS", monto:"", cotiz:""});
   const [gastoCC, setGastoCC] = useState({activo:false, clienteId:"", buscar:""});
   const [liquidacion, setLiquidacion] = useState({
@@ -6805,10 +6805,25 @@ function AppInterna({ usuario }) {
                   {comTransf.activo&&(
                     <div style={{background:"rgba(56,189,248,0.05)",border:"1px solid rgba(56,189,248,0.2)",borderRadius:8,padding:10,marginBottom:10}}>
                       <div style={{fontSize:9,color:"#38bdf8",letterSpacing:2,marginBottom:8}}>COMISIÓN POR TRANSFERENCIA RECIBIDA</div>
+                      {/* Selector de moneda */}
+                      <div style={{marginBottom:8}}>
+                        <Lbl>Moneda</Lbl>
+                        <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+                          {MONEDAS.map(m=>(
+                            <button key={m.id} onClick={()=>setComTransf(t=>({...t,moneda:m.id,montoEnviado:"",pct:"",montoComision:""}))}
+                              style={{padding:"3px 10px",borderRadius:6,fontSize:11,fontWeight:600,border:"1px solid",cursor:"pointer",
+                                borderColor:comTransf.moneda===m.id?m.color:"#1f2937",
+                                background:comTransf.moneda===m.id?`rgba(${m.color==="#4ade80"?"74,222,128":m.color==="#f59e0b"?"245,158,11":m.color==="#34d399"?"52,211,153":m.color==="#a78bfa"?"167,139,250":m.color==="#60a5fa"?"96,165,250":"45,212,191"},0.15)`:"#0d1117",
+                                color:comTransf.moneda===m.id?m.color:"#6b7280"}}>
+                              {m.id}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       <div style={{...S.grid("1fr 1fr",8),marginBottom:8}}>
                         <div>
-                          <Lbl>Monto enviado $</Lbl>
-                          <Inp type="number" placeholder="500000" value={comTransf.montoEnviado}
+                          <Lbl>Monto enviado ({comTransf.moneda})</Lbl>
+                          <Inp type="number" placeholder={comTransf.moneda==="ARS"?"500000":"1000"} value={comTransf.montoEnviado}
                             onChange={e=>{
                               const m=e.target.value;
                               const com=parse(m)*parse(comTransf.pct)/100;
@@ -6825,7 +6840,7 @@ function AppInterna({ usuario }) {
                             }}/>
                         </div>
                         <div>
-                          <Lbl>Comisión ARS</Lbl>
+                          <Lbl>Comisión ({comTransf.moneda})</Lbl>
                           <Inp type="number" value={comTransf.montoComision}
                             onChange={e=>setComTransf(t=>({...t,montoComision:e.target.value}))}/>
                         </div>
@@ -6837,24 +6852,25 @@ function AppInterna({ usuario }) {
                       </div>
                       {comTransf.montoComision&&(
                         <div style={{fontSize:11,color:"#38bdf8",marginBottom:8,padding:"6px 8px",background:"rgba(56,189,248,0.06)",borderRadius:6}}>
-                          Comisión: <strong>${fmt(parse(comTransf.montoComision))}</strong> ARS
-                          {comTransf.montoEnviado&&comTransf.pct&&<span style={{color:"#94a3b8"}}> ({comTransf.pct}% de ${fmt(parse(comTransf.montoEnviado))})</span>}
+                          Comisión: <strong>{MONEDAS.find(m=>m.id===comTransf.moneda)?.simbolo||""}{fmt(parse(comTransf.montoComision))}</strong> {comTransf.moneda}
+                          {comTransf.montoEnviado&&comTransf.pct&&<span style={{color:"#94a3b8"}}> ({comTransf.pct}% de {MONEDAS.find(m=>m.id===comTransf.moneda)?.simbolo||""}{fmt(parse(comTransf.montoEnviado))})</span>}
                         </div>
                       )}
                       <button onClick={async()=>{
                         const comMonto=parse(comTransf.montoComision);
                         if(!comMonto){notify("Ingresá el monto de comisión",false);return;}
                         const hora=new Date().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
-                        const nota=comTransf.nota||`Comisión transf. ${comTransf.pct?comTransf.pct+"%":""} s/$${fmt(parse(comTransf.montoEnviado))} enviados`;
-                        // 1. Movimiento HABER en CC del cliente (le cobramos la comisión = reduce lo que le debemos)
-                        const mv={id:Date.now(),hora,fecha:hoy,tipo:"retiro_transf",moneda:"ARS",monto:comMonto,nota};
-                        await SB.from("movimientos_cc").insert({cliente_id:c.id,hora,fecha:hoy,tipo:"retiro_transf",moneda:"ARS",monto:comMonto,nota});
+                        const monSim=MONEDAS.find(m=>m.id===comTransf.moneda)?.simbolo||"";
+                        const nota=comTransf.nota||`Comisión transf. ${comTransf.pct?comTransf.pct+"%":""} s/${monSim}${fmt(parse(comTransf.montoEnviado))} enviados (${comTransf.moneda})`;
+                        // 1. Movimiento DEBE en CC del cliente (le cobramos la comisión = reduce lo que le debemos)
+                        const mv={id:Date.now(),hora,fecha:hoy,tipo:"retiro_transf",moneda:comTransf.moneda,monto:comMonto,nota};
+                        await SB.from("movimientos_cc").insert({cliente_id:c.id,hora,fecha:hoy,tipo:"retiro_transf",moneda:comTransf.moneda,monto:comMonto,nota});
                         setClientes(p=>p.map(cl=>cl.id!==c.id?cl:{...cl,movimientos:[...cl.movimientos,mv]}));
                         // 2. Registrar en operaciones como transferencia con tcom
-                        const opData={tipo:"transferencia",hora,tn:parse(comTransf.montoEnviado),tpct:parse(comTransf.pct),tcom:comMonto,monto:comMonto,tmoneda:"ARS",cliente:c.nombre,nota,ccOrigenId:c.id};
+                        const opData={tipo:"transferencia",hora,tn:parse(comTransf.montoEnviado),tpct:parse(comTransf.pct),tcom:comMonto,monto:comMonto,tmoneda:comTransf.moneda,cliente:c.nombre,nota,ccOrigenId:c.id};
                         const {data:opIns}=await SB.from("operaciones").insert({dia_id:hoy,fecha:hoy,hora,tipo:"transferencia",datos:opData}).select().single();
                         if(opIns) setOps(p=>[...p,{...opData,id:opIns.id,fecha:hoy}]);
-                        setComTransf({activo:false,montoEnviado:"",pct:"",montoComision:"",nota:""});
+                        setComTransf({activo:false,moneda:"ARS",montoEnviado:"",pct:"",montoComision:"",nota:""});
                         notify("Comisión registrada ✓ — aparece en Análisis CPP → Transferencias");
                       }} style={{...S.btn(true,"#38bdf8"),width:"100%"}}>
                         ✓ Registrar comisión
