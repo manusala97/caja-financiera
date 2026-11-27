@@ -1,6 +1,34 @@
 import { useState, useCallback, useMemo, useEffect, useRef, Fragment } from "react";
 import { createClient } from "@supabase/supabase-js";
 
+// ── LOADING SCREEN ─────────────────────────────────────────────────────────────
+function STSLoadingScreen() {
+  return (
+    <div style={{position:"fixed",inset:0,background:"#05070f",display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden",fontFamily:"'Inter',sans-serif"}}>
+      <style>{`
+        @keyframes blobIn{to{opacity:1}}
+        @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes spin{to{transform:rotate(360deg)}}
+        .sts-blob{position:fixed;border-radius:50%;filter:blur(80px);opacity:0;animation:blobIn 1.2s ease forwards}
+        .sts-blob-1{width:500px;height:500px;background:radial-gradient(circle,rgba(99,102,241,0.35),transparent 70%);top:-120px;left:-100px;animation-delay:0s}
+        .sts-blob-2{width:400px;height:400px;background:radial-gradient(circle,rgba(52,211,153,0.2),transparent 70%);bottom:-80px;right:-80px;animation-delay:.15s}
+        .sts-blob-3{width:300px;height:300px;background:radial-gradient(circle,rgba(139,92,246,0.18),transparent 70%);top:50%;right:10%;animation-delay:.3s}
+        .sts-center{display:flex;flex-direction:column;align-items:center;gap:32px;animation:fadeUp .6s cubic-bezier(.16,1,.3,1) .2s both}
+        .sts-spinner{width:36px;height:36px;border-radius:50%;border:1.5px solid rgba(255,255,255,0.06);border-top-color:rgba(255,255,255,0.5);animation:spin .9s linear infinite}
+      `}</style>
+      <div className="sts-blob sts-blob-1" />
+      <div className="sts-blob sts-blob-2" />
+      <div className="sts-blob sts-blob-3" />
+      <div className="sts-center">
+        <div style={{width:72,height:72,borderRadius:22,background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.1)",backdropFilter:"blur(20px)",WebkitBackdropFilter:"blur(20px)",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 0 0 1px rgba(99,102,241,0.15),0 20px 60px rgba(0,0,0,0.5),inset 0 1px 0 rgba(255,255,255,0.08)"}}>
+          <span style={{fontSize:30,fontWeight:600,background:"linear-gradient(135deg,#fff 0%,rgba(255,255,255,0.6) 100%)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",backgroundClip:"text"}}>S</span>
+        </div>
+        <div style={{fontSize:15,fontWeight:300,letterSpacing:6,textTransform:"uppercase",color:"rgba(255,255,255,0.35)"}}>STS Plataforma</div>
+        <div className="sts-spinner" />
+      </div>
+    </div>
+  );
+}
 
 const SB = createClient(
   "https://aauyrjwytyxabjxyaech.supabase.co",
@@ -5339,14 +5367,7 @@ function AppInterna({ usuario }) {
   },[hoy]);
   // ===== FIN POLLING =====
 
-  if (cargando) return (
-    <div style={{...S.app,display:"flex",alignItems:"center",justifyContent:"center"}}>
-      <div style={{textAlign:"center"}}>
-        <div style={{fontSize:10,letterSpacing:4,color:"#4ade80",marginBottom:12}}>STS PLATAFORMA</div>
-        <div style={{color:"#64748b"}}>Cargando...</div>
-      </div>
-    </div>
-  );
+  if (cargando) return <STSLoadingScreen />;
 
   return (
     <div style={S.app}>
@@ -10360,14 +10381,8 @@ export default function CajaFinanciera() {
     return ()=>subscription.unsubscribe();
   },[]);
 
-  if (checkingAuth) return (
-    <div style={{minHeight:"100vh",background:"#07090f",display:"flex",alignItems:"center",justifyContent:"center"}}>
-      <div style={{textAlign:"center"}}>
-        <div style={{width:52,height:52,borderRadius:16,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:700,color:"#fff",margin:"0 auto 16px",fontFamily:"'JetBrains Mono',monospace"}}>S</div>
-        <div style={{color:"#334155",fontSize:12}}>Verificando sesion...</div>
-      </div>
-    </div>
-  );
+  if (checkingAuth) return <STSLoadingScreen />;
+
 
   if (!usuario) return <LoginScreen onLogin={()=>{}} />;
   return <AppInterna usuario={usuario} />;
