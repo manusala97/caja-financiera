@@ -4054,6 +4054,8 @@ function AppInterna({ usuario }) {
   const [exportCC, setExportCC] = useState({desde:"",hasta:"",mostrando:false}); // "todas" | "ops" | "ajustes"
   const [editMovV, setEditMovV] = useState({monto:"",nota:"",tipo:"",moneda:"ARS"});
   const [colsVisPosicion, setColsVisPosicion] = useState(()=>Object.fromEntries((["USD","ARS","BRL","GBP","EUR","USDT"]).map(id=>([id,["USD","ARS"].includes(id)]))));
+  const [sortPosicion, setSortPosicion] = useState({col:null,dir:1}); // col: moneda id | null=manual, dir: -1=desc 1=asc
+  const [umbralPosicion, setUmbralPosicion] = useState(10); // ocultar si todos los saldos absolutos < umbral
   const SOCIOS_FIJOS=["Manuel Sala","Gonzalo Spadafora","Matias Speranza","STS"];
 
 
@@ -7588,6 +7590,10 @@ function AppInterna({ usuario }) {
           const toggleCol = id => setColsVisPosicion(p=>({...p,[id]:!p[id]}));
           const MONEDAS_VIS = MONEDAS.filter(m=>colsVisPosicion[m.id]);
 
+          // ── sort por columna ────────────────────────────────────────────────
+          const handleSort = col => setSortPosicion(p=> p.col===col ? {col,dir:p.dir*-1} : {col,dir:-1});
+          const sortIcon = col => sortPosicion.col!==col ? " ↕" : sortPosicion.dir===-1 ? " ↓" : " ↑";
+
           // ── cálculos para stat-tiles ─────────────────────────────────────────
           const difPendPos = diferidos.filter(d=>!d.cobrado);
           const totalDifPos = difPendPos.reduce((s,d)=>{
@@ -7642,15 +7648,24 @@ function AppInterna({ usuario }) {
                 ))}
               </div>
 
-              {/* ── Toggle columnas ─────────────────────────────────────────── */}
-              <div style={{display:"flex",gap:6,marginBottom:14,flexWrap:"wrap",alignItems:"center"}}>
-                <span style={{fontSize:9,color:"#3a5070",letterSpacing:1.5,textTransform:"uppercase",marginRight:4}}>Columnas</span>
-                {MONEDAS.map(m=>(
-                  <button key={m.id} onClick={()=>toggleCol(m.id)}
-                    style={{padding:"4px 10px",borderRadius:20,border:"1px solid",borderColor:colsVisPosicion[m.id]?m.color+"77":"rgba(99,160,255,0.1)",background:colsVisPosicion[m.id]?"rgba("+hexToRgb(m.color)+",0.1)":"transparent",color:colsVisPosicion[m.id]?m.color:"#3a5070",fontSize:10,fontWeight:600,cursor:"pointer",fontFamily:"inherit",transition:"all .15s"}}>
-                    {m.id}
-                  </button>
-                ))}
+              {/* ── Controles: columnas + umbral ────────────────────────────── */}
+              <div style={{display:"flex",gap:16,marginBottom:14,flexWrap:"wrap",alignItems:"center",justifyContent:"space-between"}}>
+                <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+                  <span style={{fontSize:9,color:"#3a5070",letterSpacing:1.5,textTransform:"uppercase",marginRight:4}}>Columnas</span>
+                  {MONEDAS.map(m=>(
+                    <button key={m.id} onClick={()=>toggleCol(m.id)}
+                      style={{padding:"4px 10px",borderRadius:20,border:"1px solid",borderColor:colsVisPosicion[m.id]?m.color+"77":"rgba(99,160,255,0.1)",background:colsVisPosicion[m.id]?"rgba("+hexToRgb(m.color)+",0.1)":"transparent",color:colsVisPosicion[m.id]?m.color:"#3a5070",fontSize:10,fontWeight:600,cursor:"pointer",fontFamily:"inherit",transition:"all .15s"}}>
+                      {m.id}
+                    </button>
+                  ))}
+                </div>
+                <div style={{display:"flex",alignItems:"center",gap:10}}>
+                  <span style={{fontSize:9,color:"#3a5070",letterSpacing:1.5,textTransform:"uppercase",whiteSpace:"nowrap"}}>Ocultar &lt;</span>
+                  <input type="range" min={0} max={500} step={5} value={umbralPosicion} onChange={e=>setUmbralPosicion(Number(e.target.value))}
+                    style={{width:90,accentColor:"#60a5fa",cursor:"pointer"}}/>
+                  <span style={{fontSize:11,color:"#60a5fa",fontFamily:"'JetBrains Mono','Fira Mono',monospace",minWidth:36}}>{umbralPosicion===0?"off":umbralPosicion}</span>
+                  {umbralPosicion>0&&<span style={{fontSize:9,color:"#3a5070"}}>(en todas las monedas)</span>}
+                </div>
               </div>
 
               {/* ── Tabla ───────────────────────────────────────────────────── */}
@@ -7660,17 +7675,31 @@ function AppInterna({ usuario }) {
                     <tr style={{background:"rgba(99,160,255,0.04)"}}>
                       <th style={{textAlign:"left",padding:"10px 14px",borderBottom:"1px solid rgba(99,160,255,0.1)",color:"#6b8aad",fontSize:9,letterSpacing:1.5,textTransform:"uppercase",fontWeight:700}}>CLIENTE</th>
                       {MONEDAS_VIS.map(m=>(
-                        <th key={m.id} style={{textAlign:"right",padding:"10px 14px",borderBottom:"1px solid rgba(99,160,255,0.1)",color:m.color,fontSize:9,letterSpacing:1,textTransform:"uppercase",fontWeight:700}}>{m.id}</th>
+                        <th key={m.id} onClick={()=>handleSort(m.id)}
+                          style={{textAlign:"right",padding:"10px 14px",borderBottom:"1px solid rgba(99,160,255,0.1)",color:sortPosicion.col===m.id?m.color:m.color+"99",fontSize:9,letterSpacing:1,textTransform:"uppercase",fontWeight:700,cursor:"pointer",userSelect:"none",whiteSpace:"nowrap"}}>
+                          {m.id}<span style={{opacity:0.6}}>{sortIcon(m.id)}</span>
+                        </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {clientes.filter(c=>{
-                      const tieneInv=inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id));
-                      if(tieneInv) return false;
-                      if(c.oculto===true&&!mostrarOcultos) return false;
-                      return true;
-                    }).map((c,i)=>(
+                    {(()=>{
+                      let lista = clientes.filter(c=>{
+                        const tieneInv=inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id));
+                        if(tieneInv) return false;
+                        if(c.oculto===true&&!mostrarOcultos) return false;
+                        // umbral: ocultar si ninguna moneda supera el mínimo
+                        if(umbralPosicion>0){
+                          const maxAbs=MONEDAS.reduce((mx,m)=>Math.max(mx,Math.abs(getS(c.id,m.id))),0);
+                          if(maxAbs>0&&maxAbs<umbralPosicion) return false;
+                        }
+                        return true;
+                      });
+                      if(sortPosicion.col){
+                        lista=[...lista].sort((a,b)=>(getS(b.id,sortPosicion.col)-getS(a.id,sortPosicion.col))*sortPosicion.dir);
+                      }
+                      return lista;
+                    })().map((c,i)=>(
                       <tr key={c.id}
                         draggable
                         onDragStart={e=>{ e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain", String(c.id)); dragSrcId.current=c.id; }}
