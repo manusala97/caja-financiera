@@ -4058,6 +4058,7 @@ function AppInterna({ usuario }) {
   const [umbralPosicion, setUmbralPosicion] = useState(10); // ocultar si todos los saldos absolutos < umbral
   const [varPctFX, setVarPctFX] = useState(0); // slider simulador Exposición FX
   const [cotizBaseFXStr, setCotizBaseFXStr] = useState(""); // cotización base editable en FX (string para input)
+  const [cotizCruzFX, setCotizCruzFX] = useState({EUR:"",BRL:"",GBP:"",USDT:""}); // cruces editables en FX
   const SOCIOS_FIJOS=["Manuel Sala","Gonzalo Spadafora","Matias Speranza","STS"];
 
 
@@ -9433,6 +9434,13 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           const varPct = varPctFX;
           const setVarPct = setVarPctFX;
           const cotizSim = cotizBase * (1 + varPct/100);
+          // crosses editables: EUR/GBP/BRL/USDT en USD — fallback al último cierre
+          const getCross = (id) => {
+            const manual = parse(cotizCruzFX[id]);
+            if(manual>0) return manual;
+            return parse(ultimoCierre?.cotizaciones?.[id]) || 0;
+          };
+          const crossCierre = {EUR: parse(ultimoCierre?.cotizaciones?.EUR)||0, BRL: parse(ultimoCierre?.cotizaciones?.BRL)||0, GBP: parse(ultimoCierre?.cotizaciones?.GBP)||0, USDT: 1};
 
           // totales CC por moneda (necesario para posición neta)
           const tots = Object.fromEntries(MONEDAS.map(m=>[m.id, clientes.reduce((s,c)=>s+saldoCC(c)[m.id],0)]));
@@ -9448,9 +9456,9 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
             if(m.id==="USD"||m.id==="USDT"){ usdBase=neto; usdSim=neto; }
             else if(m.id==="ARS"){ usdBase=cotizBase>0?neto/cotizBase:0; usdSim=cotizSim>0?neto/cotizSim:0; }
             else {
-              const cross = parse(ultimoCierre?.cotizaciones?.[m.id]) || 0;
-              usdBase = cross>0?neto*cross/cotizBase:0;
-              usdSim  = cross>0?neto*cross/cotizSim:0;
+              const cross = m.id==="USDT" ? 1 : getCross(m.id);
+              usdBase = cross>0?neto*cross:0;
+              usdSim  = cross>0?neto*cross:0;
             }
             return {m, neto, usdBase, usdSim};
           }).filter(x=>x.neto!==0||x.usdBase!==0);
@@ -9477,35 +9485,56 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           return (
             <div>
               {/* Header */}
-              <div style={{marginBottom:20,display:"flex",alignItems:"flex-start",justifyContent:"space-between",flexWrap:"wrap",gap:12}}>
-                <div>
-                  <div style={{fontSize:10,letterSpacing:3,color:"#38bdf8",marginBottom:3}}>EXPOSICIÓN FX</div>
-                  <div style={{fontSize:12,color:"#6b8aad"}}>Análisis de riesgo cambiario</div>
-                </div>
-                <div style={{display:"flex",alignItems:"center",gap:8}}>
-                  <span style={{fontSize:11,color:"#6b8aad"}}>Cotización base</span>
-                  <div style={{position:"relative",display:"flex",alignItems:"center"}}>
-                    <span style={{position:"absolute",left:8,fontSize:12,color:"#60a5fa",fontWeight:700,pointerEvents:"none"}}>$</span>
-                    <input
-                      type="number"
-                      value={cotizBaseFXStr}
-                      onChange={e=>setCotizBaseFXStr(e.target.value)}
-                      placeholder={String(Math.round(cotizCierre))}
-                      style={{
-                        width:90,paddingLeft:18,paddingRight:6,paddingTop:5,paddingBottom:5,
-                        background:"#0c1220",border:"1px solid rgba(99,160,255,0.25)",borderRadius:6,
-                        color:"#e8edf5",fontSize:13,fontWeight:700,fontFamily:"'JetBrains Mono','Fira Mono',monospace",
-                        textAlign:"right",outline:"none"
-                      }}
-                      onFocus={e=>{e.target.style.borderColor="rgba(99,160,255,0.6)";}}
-                      onBlur={e=>{e.target.style.borderColor="rgba(99,160,255,0.25)";}}
-                    />
+              <div style={{marginBottom:16}}>
+                <div style={{fontSize:10,letterSpacing:3,color:"#38bdf8",marginBottom:3}}>EXPOSICIÓN FX</div>
+                <div style={{fontSize:12,color:"#6b8aad",marginBottom:14}}>Análisis de riesgo cambiario</div>
+                {/* Cotizaciones editables */}
+                <div style={{...S.card,padding:"12px 14px",marginBottom:4}}>
+                  <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:10}}>Cotizaciones · editar para simular escenarios</div>
+                  <div style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"flex-end"}}>
+                    {/* ARS/USD */}
+                    {(()=>{
+                      const hasManual = cotizBaseInput>0;
+                      const inpStyle = {width:88,padding:"5px 6px",background:"#090f1a",border:"1px solid rgba(99,160,255,0.2)",borderRadius:5,color:"#e8edf5",fontSize:12,fontWeight:700,fontFamily:"'JetBrains Mono','Fira Mono',monospace",textAlign:"right",outline:"none"};
+                      return (
+                        <div style={{display:"flex",flexDirection:"column",gap:3}}>
+                          <div style={{fontSize:9,color:"#60a5fa",letterSpacing:1,fontWeight:700}}>USD/ARS</div>
+                          <div style={{display:"flex",alignItems:"center",gap:4}}>
+                            <input type="number" value={cotizBaseFXStr} onChange={e=>setCotizBaseFXStr(e.target.value)}
+                              placeholder={String(Math.round(cotizCierre))}
+                              style={{...inpStyle,borderColor:hasManual?"rgba(99,160,255,0.5)":"rgba(99,160,255,0.2)"}}
+                              onFocus={e=>{e.target.style.borderColor="rgba(99,160,255,0.7)";}}
+                              onBlur={e=>{e.target.style.borderColor=hasManual?"rgba(99,160,255,0.5)":"rgba(99,160,255,0.2)";}}/>
+                            {hasManual&&<button onClick={()=>setCotizBaseFXStr("")} style={{fontSize:10,color:"#6b8aad",background:"none",border:"none",cursor:"pointer",padding:0}} title="Usar valor del cierre">↺</button>}
+                          </div>
+                          <div style={{fontSize:9,color:"#3a5070"}}>{hasManual?"manual":"cierre: "+Math.round(cotizCierre)}</div>
+                        </div>
+                      );
+                    })()}
+                    {/* Cruces: EUR, BRL, GBP, USDT */}
+                    {[{id:"EUR",color:"#60a5fa",label:"EUR/USD"},{id:"BRL",color:"#34d399",label:"BRL/USD"},{id:"GBP",color:"#a78bfa",label:"GBP/USD"},{id:"USDT",color:"#f59e0b",label:"USDT/USD"}].map(({id,color,label})=>{
+                      const cierreVal = crossCierre[id];
+                      const manualStr = cotizCruzFX[id];
+                      const hasManual = parse(manualStr)>0;
+                      const inpStyle = {width:72,padding:"5px 6px",background:"#090f1a",border:"1px solid "+color+"33",borderRadius:5,color:"#e8edf5",fontSize:12,fontWeight:700,fontFamily:"'JetBrains Mono','Fira Mono',monospace",textAlign:"right",outline:"none"};
+                      return (
+                        <div key={id} style={{display:"flex",flexDirection:"column",gap:3}}>
+                          <div style={{fontSize:9,color,letterSpacing:1,fontWeight:700}}>{label}</div>
+                          <div style={{display:"flex",alignItems:"center",gap:4}}>
+                            <input type="number" value={manualStr}
+                              onChange={e=>setCotizCruzFX(p=>({...p,[id]:e.target.value}))}
+                              placeholder={id==="USDT"?"1.00":cierreVal>0?cierreVal.toFixed(2):"—"}
+                              disabled={id==="USDT"}
+                              style={{...inpStyle,borderColor:hasManual?color+"77":color+"33",opacity:id==="USDT"?0.5:1}}
+                              onFocus={e=>{e.target.style.borderColor=color+"99";}}
+                              onBlur={e=>{e.target.style.borderColor=hasManual?color+"77":color+"33";}}/>
+                            {hasManual&&<button onClick={()=>setCotizCruzFX(p=>({...p,[id]:""}))} style={{fontSize:10,color:"#6b8aad",background:"none",border:"none",cursor:"pointer",padding:0}} title="Usar valor del cierre">↺</button>}
+                          </div>
+                          <div style={{fontSize:9,color:"#3a5070"}}>{hasManual?"manual":cierreVal>0?"cierre: "+cierreVal.toFixed(2):"sin dato"}</div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  {cotizBaseInput>0&&cotizCierre>0&&(
-                    <button onClick={()=>setCotizBaseFXStr("")}
-                      style={{fontSize:10,color:"#6b8aad",background:"none",border:"none",cursor:"pointer",padding:"2px 4px",borderRadius:4}}
-                      title="Volver al valor del cierre">↺</button>
-                  )}
                 </div>
               </div>
 
