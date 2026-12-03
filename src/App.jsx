@@ -7583,57 +7583,89 @@ function AppInterna({ usuario }) {
             notify("Imagen descargada ✓");
           }
 
+          // ── columnas visibles (toggle) ──────────────────────────────────────
+          const [colsVis, setColsVis] = React.useState(()=>
+            Object.fromEntries(MONEDAS.map(m=>[m.id, ["USD","ARS"].includes(m.id)]))
+          );
+          const toggleCol = id => setColsVis(p=>({...p,[id]:!p[id]}));
+          const MONEDAS_VIS = MONEDAS.filter(m=>colsVis[m.id]);
+
+          // ── cálculos para stat-tiles ─────────────────────────────────────────
+          const difPendPos = diferidos.filter(d=>!d.cobrado);
+          const totalDifPos = difPendPos.reduce((s,d)=>{
+            const te=parse(d.tasaEndoso||"0");
+            return te>0 ? s+d.nominal*(1-te/100) : s+(d.mFinal||d.nominal);
+          },0);
+          const patrimonioTot = Object.fromEntries(MONEDAS.map(m=>[m.id,(saldos[m.id]||0)+totsCC[m.id]+(m.id==="ARS"?totalDifPos:0)]));
+          const totalPatUSD = MONEDAS.reduce((s,m)=>{
+            const v=patrimonioTot[m.id];
+            if(!v) return s;
+            if(m.id==="USD"||m.id==="USDT") return s+v;
+            return s;
+          },0);
+          const totalCajaUSD = (saldos["USD"]||0)+(saldos["USDT"]||0);
+          const totalCCUSD = totsCC["USD"]+(totsCC["USDT"]||0);
+
+          const statTiles=[
+            {label:"Patrimonio Total",sub:"USD + USDT",value:fmtUSD(totalPatUSD),color:"#60a5fa",icon:"◈"},
+            {label:"Caja Física",sub:"Efectivo USD",value:fmtUSD(totalCajaUSD),color:"#34d399",icon:"◉"},
+            {label:"Total CC",sub:"Cuentas corrientes USD",value:fmtUSD(totalCCUSD),color:"#60a5fa",icon:"◧"},
+            {label:"Cheques a Cobrar",sub:"ARS diferidos",value:"$"+fmt(totalDifPos),color:"#f59e0b",icon:"◫"},
+          ];
+
           return (
             <div>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:20,flexWrap:"wrap",gap:14}}>
-                <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
-                  <div style={{fontSize:10,letterSpacing:3,color:"#e879f9"}}>POSICION CONSOLIDADA</div>
-                  <button onClick={generarImagen} style={{padding:"5px 12px",borderRadius:7,background:"rgba(99,102,241,0.1)",border:"1px solid rgba(99,102,241,0.3)",color:"#a5b4fc",fontFamily:"inherit",fontSize:11,fontWeight:600,cursor:"pointer"}}>
-                    ⬇ Descargar resumen
+              {/* ── Header ──────────────────────────────────────────────────── */}
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20,flexWrap:"wrap",gap:12}}>
+                <div>
+                  <div style={{fontSize:10,letterSpacing:3,color:"#60a5fa",marginBottom:3}}>POSICIÓN CONSOLIDADA</div>
+                  <div style={{fontSize:12,color:"#6b8aad"}}>Snapshot gerencial · {fechaLarga}</div>
+                </div>
+                <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                  <button onClick={generarImagen} style={{...S.btn(false,"#60a5fa"),padding:"7px 14px"}}>
+                    ⬇ Resumen PNG
                   </button>
                   <button onClick={()=>setMostrarOcultos(p=>!p)}
-                    style={{padding:"5px 12px",borderRadius:7,background:mostrarOcultos?"rgba(248,113,113,0.1)":"rgba(255,255,255,0.04)",border:"1px solid "+(mostrarOcultos?"#f8717133":"#1f2937"),color:mostrarOcultos?"#f87171":"#4b5563",fontFamily:"inherit",fontSize:11,fontWeight:600,cursor:"pointer"}}>
-                    {mostrarOcultos?"👁 Mostrando todos":"👁 Mostrar ocultos"}
+                    style={{...S.btn(mostrarOcultos,"#f87171"),padding:"7px 14px"}}>
+                    {mostrarOcultos?"Ocultar 👁":"Mostrar ocultos"}
                   </button>
                 </div>
-                <Card sx={{border:"1px solid #e879f933",minWidth:190}}>
-                  <div style={{fontSize:10,letterSpacing:3,color:"#e879f9",marginBottom:10}}>FACTURACION</div>
-                  {meses.map(([mes,val])=>(
-                    <div key={mes} style={{display:"flex",justifyContent:"space-between",padding:"3px 0",borderBottom:"1px solid #1a1a1a"}}>
-                      <span style={{fontSize:11,color:"#9ca3af"}}>{mes}</span>
-                      {editFact===mes?(<input autoFocus type="number" value={editFactV} onChange={e=>setEditFactV(e.target.value)}
-                        onKeyDown={e=>{if(e.key==="Enter"){const nf={...fact,meses:{...fact.meses,[mes]:editFactV}};setFact(nf);guardarDia(null,nf,null);setEditFact(null);}if(e.key==="Escape")setEditFact(null);}}
-                        onBlur={()=>{const nf={...fact,meses:{...fact.meses,[mes]:editFactV}};setFact(nf);guardarDia(null,nf,null);setEditFact(null);}}
-                        style={{width:75,background:"transparent",border:"none",outline:"none",color:"#fff",fontFamily:"inherit",fontSize:12,fontWeight:700,textAlign:"right"}}/>
-                      ):<span onClick={()=>{setEditFact(mes);setEditFactV(val);}} style={{fontSize:12,color:"#fff",fontWeight:700,cursor:"pointer"}}>{fmt(parse(val))}</span>}
-                    </div>
-                  ))}
-                  <div style={{display:"flex",gap:3,marginTop:7}}>
-                    <input placeholder="+ Mes" value={nuevoMes} onChange={e=>setNuevoMes(e.target.value)}
-                      onKeyDown={e=>{if(e.key==="Enter"&&nuevoMes.trim()){const nf={...fact,meses:{...fact.meses,[nuevoMes.trim()]:"0"}};setFact(nf);guardarDia(null,nf,null);setNuevoMes("");}}}
-                      style={{flex:1,background:"#0a0a0a",border:"1px solid #1f2937",borderRadius:4,padding:"3px 6px",color:"#9ca3af",fontFamily:"inherit",fontSize:11,outline:"none"}}/>
-                    <button onClick={()=>{if(!nuevoMes.trim())return;const nf={...fact,meses:{...fact.meses,[nuevoMes.trim()]:"0"}};setFact(nf);guardarDia(null,nf,null);setNuevoMes("");}} style={{padding:"3px 7px",borderRadius:4,background:"#0a0a0a",border:"1px solid #1f2937",color:"#9ca3af",cursor:"pointer",fontFamily:"inherit"}}>+</button>
-                  </div>
-                  <div style={{borderTop:"1px solid #1f2937",marginTop:7,paddingTop:7}}>
-                    {[["Ganancia acum.",fmt(ganAcum),ganAcum>-1?"#4ade80":"#f87171"],["Objetivo",obj?fmt(obj):"clic","#9ca3af","__obj__"],["Resta",fmt(obj-ganAcum),obj-ganAcum<=0?"#4ade80":"#f87171"]].map(([k,v,c,ek])=>(
-                      <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"2px 0"}}>
-                        <span style={{fontSize:11,color:"#9ca3af"}}>{k}</span>
-                        {editFact==="__obj__"&&ek?(<input autoFocus type="number" value={editFactV} onChange={e=>setEditFactV(e.target.value)}
-                          onKeyDown={e=>{if(e.key==="Enter"){const nf={...fact,objetivo:editFactV};setFact(nf);guardarDia(null,nf,null);setEditFact(null);}if(e.key==="Escape")setEditFact(null);}}
-                          onBlur={()=>{const nf={...fact,objetivo:editFactV};setFact(nf);guardarDia(null,nf,null);setEditFact(null);}}
-                          style={{width:75,background:"transparent",border:"none",outline:"none",color:"#fff",fontFamily:"inherit",fontSize:12,fontWeight:700,textAlign:"right"}}/>
-                        ):<span onClick={ek?()=>{setEditFact(ek);setEditFactV(fact.objetivo);}:undefined} style={{fontSize:12,color:c,fontWeight:700,cursor:ek?"pointer":"default"}}>{v}</span>}
-                      </div>
-                    ))}
-                  </div>
-                </Card>
               </div>
-              <div style={{overflowX:"auto"}}>
-                <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,fontFamily:"inherit"}}>
-                  <thead><tr>
-                    <th style={{textAlign:"left",padding:"7px 10px",borderBottom:"2px solid #1f2937",color:"#94a3b8",fontSize:10}}>CLIENTE</th>
-                    {MONEDAS.map(m=><th key={m.id} style={{textAlign:"right",padding:"7px 10px",borderBottom:"2px solid #1f2937",color:m.color,fontSize:10}}>{m.id}</th>)}
-                  </tr></thead>
+
+              {/* ── Stat tiles ──────────────────────────────────────────────── */}
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:12,marginBottom:20}}>
+                {statTiles.map(t=>(
+                  <div key={t.label} style={{...S.card,borderColor:t.color+"33",position:"relative",overflow:"hidden"}}>
+                    <div style={{position:"absolute",top:10,right:14,fontSize:22,color:t.color+"22",fontWeight:900}}>{t.icon}</div>
+                    <div style={{fontSize:9,letterSpacing:1.5,color:t.color,textTransform:"uppercase",fontWeight:700,marginBottom:4}}>{t.label}</div>
+                    <div style={{fontSize:9,color:"#6b8aad",marginBottom:8}}>{t.sub}</div>
+                    <div style={{fontSize:20,fontWeight:700,color:"#e8edf5",fontFamily:"'JetBrains Mono','Fira Mono',monospace",letterSpacing:-0.5}}>{t.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* ── Toggle columnas ─────────────────────────────────────────── */}
+              <div style={{display:"flex",gap:6,marginBottom:14,flexWrap:"wrap",alignItems:"center"}}>
+                <span style={{fontSize:9,color:"#3a5070",letterSpacing:1.5,textTransform:"uppercase",marginRight:4}}>Columnas</span>
+                {MONEDAS.map(m=>(
+                  <button key={m.id} onClick={()=>toggleCol(m.id)}
+                    style={{padding:"4px 10px",borderRadius:20,border:"1px solid",borderColor:colsVis[m.id]?m.color+"77":"rgba(99,160,255,0.1)",background:colsVis[m.id]?"rgba("+hexToRgb(m.color)+",0.1)":"transparent",color:colsVis[m.id]?m.color:"#3a5070",fontSize:10,fontWeight:600,cursor:"pointer",fontFamily:"inherit",transition:"all .15s"}}>
+                    {m.id}
+                  </button>
+                ))}
+              </div>
+
+              {/* ── Tabla ───────────────────────────────────────────────────── */}
+              <div style={{overflowX:"auto",borderRadius:12,border:"1px solid rgba(99,160,255,0.08)"}}>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,fontFamily:"inherit",minWidth:500}}>
+                  <thead>
+                    <tr style={{background:"rgba(99,160,255,0.04)"}}>
+                      <th style={{textAlign:"left",padding:"10px 14px",borderBottom:"1px solid rgba(99,160,255,0.1)",color:"#6b8aad",fontSize:9,letterSpacing:1.5,textTransform:"uppercase",fontWeight:700}}>CLIENTE</th>
+                      {MONEDAS_VIS.map(m=>(
+                        <th key={m.id} style={{textAlign:"right",padding:"10px 14px",borderBottom:"1px solid rgba(99,160,255,0.1)",color:m.color,fontSize:9,letterSpacing:1,textTransform:"uppercase",fontWeight:700}}>{m.id}</th>
+                      ))}
+                    </tr>
+                  </thead>
                   <tbody>
                     {clientes.filter(c=>{
                       const tieneInv=inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id));
@@ -7659,98 +7691,99 @@ function AppInterna({ usuario }) {
                             if(fromIdx<0||toIdx<0) return prev;
                             const [moved]=arr.splice(fromIdx,1);
                             arr.splice(toIdx,0,moved);
-                            arr.forEach((cl,idx)=>{
-                              SB.from("clientes").update({orden:idx}).eq("id",cl.id);
-                            });
+                            arr.forEach((cl,idx)=>{ SB.from("clientes").update({orden:idx}).eq("id",cl.id); });
                             return arr;
                           });
                         }}
-                        style={{background:dragOverId===c.id?"rgba(99,102,241,0.15)":i%2===0?"#0d0d0d":"#111",cursor:"grab",transition:"background 0.1s",outline:dragOverId===c.id?"1px solid rgba(99,102,241,0.5)":"none"}}>
-                        <td style={{padding:"8px 10px",fontWeight:600}}>
-                          <span style={{color:"#334155",marginRight:8,fontSize:12,userSelect:"none"}}>⠿</span>
+                        style={{
+                          background: dragOverId===c.id ? "rgba(99,160,255,0.08)" : i%2===0 ? "transparent" : "rgba(255,255,255,0.01)",
+                          cursor:"grab",transition:"background 0.1s",
+                          outline: dragOverId===c.id ? "1px solid rgba(99,160,255,0.3)" : "none"
+                        }}>
+                        <td style={{padding:"9px 14px",fontWeight:500,color:"#a8c0d6",borderBottom:"1px solid rgba(99,160,255,0.04)"}}>
+                          <span style={{color:"rgba(99,160,255,0.2)",marginRight:8,fontSize:11,userSelect:"none"}}>⠿</span>
                           {c.nombre} {c.apellido}
                         </td>
-                        {MONEDAS.map(m=>{ const key=c.id+"_"+m.id,val=getS(c.id,m.id),isEd=editCell?.cId===c.id&&editCell?.mId===m.id;
-                          return (<td key={m.id} style={{textAlign:"right",padding:"8px 10px",cursor:"pointer"}} onClick={()=>{if(!isEd){setEditCell({cId:c.id,mId:m.id});setEditCellV(String(val));}}}>
-                            {isEd?(<input autoFocus type="number" value={editCellV} onChange={e=>setEditCellV(e.target.value)}
-                              onKeyDown={e=>{if(e.key==="Enter"){const no={...posOvr,[key]:parse(editCellV)};setPosOvr(no);guardarDia(null,null,no);setEditCell(null);}if(e.key==="Escape")setEditCell(null);}}
-                              onBlur={()=>{const no={...posOvr,[key]:parse(editCellV)};setPosOvr(no);guardarDia(null,null,no);setEditCell(null);}}
-                              style={{width:85,background:"transparent",border:"none",borderBottom:"1px solid #a78bfa",outline:"none",color:"#fff",fontFamily:"inherit",fontSize:12,fontWeight:700,textAlign:"right"}}/>
-                            ):(<span style={{color:val>0?"#4ade80":val<0?"#f87171":"#374151",fontWeight:val!==0?700:400}}>{val!==0?fmt(val):"—"}</span>)}
+                        {MONEDAS_VIS.map(m=>{ const key=c.id+"_"+m.id,val=getS(c.id,m.id),isEd=editCell?.cId===c.id&&editCell?.mId===m.id;
+                          return (<td key={m.id} style={{textAlign:"right",padding:"9px 14px",cursor:"text",borderBottom:"1px solid rgba(99,160,255,0.04)"}} onClick={()=>{if(!isEd){setEditCell({cId:c.id,mId:m.id});setEditCellV(String(val));}}}>
+                            {isEd?(
+                              <input autoFocus type="number" value={editCellV} onChange={e=>setEditCellV(e.target.value)}
+                                onKeyDown={e=>{if(e.key==="Enter"){const no={...posOvr,[key]:parse(editCellV)};setPosOvr(no);guardarDia(null,null,no);setEditCell(null);}if(e.key==="Escape")setEditCell(null);}}
+                                onBlur={()=>{const no={...posOvr,[key]:parse(editCellV)};setPosOvr(no);guardarDia(null,null,no);setEditCell(null);}}
+                                style={{width:85,background:"transparent",border:"none",borderBottom:"1px solid #60a5fa",outline:"none",color:"#e8edf5",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontSize:12,fontWeight:700,textAlign:"right"}}/>
+                            ):(
+                              <span style={{
+                                color: val>0?"#34d399":val<0?"#f87171":"rgba(99,160,255,0.2)",
+                                fontWeight: val!==0?600:400,
+                                fontFamily: val!==0?"'JetBrains Mono','Fira Mono',monospace":"inherit",
+                                fontSize: val!==0?11.5:12
+                              }}>{val!==0?fmt(val):"—"}</span>
+                            )}
                           </td>);
                         })}
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
-                    {(()=>{
-                      const difPend=diferidos.filter(d=>!d.cobrado);
-                      const totalDif=difPend.reduce((s,d)=>{
-        const te=parse(d.tasaEndoso||"0");
-        if(te>0) return s+d.nominal*(1-te/100);
-        return s+(d.mFinal||d.nominal);
-      },0);
-                      // Patrimonio total = caja fisica + CCs + cheques a cobrar + inversiones
-                      const invsActPat=(inversiones||[]).filter(x=>x.activa!==false&&x.estado!=="finalizada");
-                      const totalInvPat=invsActPat.reduce((s,inv)=>{const d=Math.floor((new Date(hoy)-new Date(inv.fecha_inicio))/86400000);return s+inv.monto+inv.monto*(Math.pow(1+inv.tasa/100,d/365)-1);},0);
-                      const invsActPos=(inversiones||[]).filter(x=>x.activa!==false&&x.estado!=="finalizada");const totalInvPos=invsActPos.reduce((s,inv)=>{const d=Math.floor((new Date(hoy)-new Date(inv.fecha_inicio))/86400000);return s+inv.monto+inv.monto*(Math.pow(1+inv.tasa/100,d/365)-1);},0);// Inversiones ya están en CC — no restar del patrimonio
-const patrimonioTot=Object.fromEntries(MONEDAS.map(m=>[m.id, (saldos[m.id]||0)+totsCC[m.id]+(m.id==="ARS"?totalDif:0)]));
-                      return (<>
-                        <tr style={{borderTop:"2px solid #1f2937",background:"#0a1a0a"}}>
-                          <td style={{padding:"9px 10px",fontSize:9,color:"#4ade80",fontWeight:700,letterSpacing:1}}>CAJA OFICINA</td>
-                          {MONEDAS.map(m=><td key={m.id} style={{textAlign:"right",padding:"9px 10px"}}>
-                            <span style={{fontSize:13,fontWeight:700,color:saldos[m.id]>0?"#4ade80":saldos[m.id]<0?"#f87171":"#374151"}}>{saldos[m.id]!==0?fmt(saldos[m.id]):"—"}</span>
-                          </td>)}
-                        </tr>
-                        <tr style={{borderTop:"1px solid #1f2937",background:"#0a0a0a"}}>
-                          <td style={{padding:"9px 10px",fontSize:9,color:"#9ca3af"}}>TOTAL CC</td>
-                          {MONEDAS.map(m=><td key={m.id} style={{textAlign:"right",padding:"9px 10px"}}>
-                            <span style={{fontSize:13,fontWeight:700,color:totsCC[m.id]>0?"#4ade80":totsCC[m.id]<0?"#f87171":"#374151"}}>{totsCC[m.id]!==0?fmt(totsCC[m.id]):"—"}</span>
-                          </td>)}
-                        </tr>
-                        {totalDif>0&&(
-                          <tr style={{background:"#0a0a1a",borderTop:"1px solid #c084fc22"}}>
-                            <td style={{padding:"9px 10px",fontSize:9,color:"#c084fc",cursor:"pointer"}} onClick={()=>setPant("cartera")}>
-                              CHEQUES A COBRAR ({difPend.length}) ↗
-                            </td>
-                            {MONEDAS.map(m=><td key={m.id} style={{textAlign:"right",padding:"9px 10px"}}>
-                              {m.id==="ARS"
-                                ? <span style={{fontSize:13,fontWeight:700,color:"#c084fc"}}>{fmt(totalDif)}</span>
-                                : <span style={{color:"#64748b"}}>—</span>}
-                            </td>)}
-                          </tr>
-                        )}
-                        {(()=>{
-                          function calcIntPos(monto,tasa,dias){return monto*(Math.pow(1+tasa/100,dias/365)-1);}
-                          const invsAct=inversiones.filter(x=>x.activa!==false&&x.estado!=="finalizada");
-                          if(!invsAct.length) return null;
-                          const totalInv=invsAct.reduce((s,inv)=>{
-                            const d=Math.floor((new Date(hoy)-new Date(inv.fecha_inicio))/86400000);
-                            return s+inv.monto+calcIntPos(inv.monto,inv.tasa,d);
-                          },0);
-                          const capInv=invsAct.reduce((s,inv)=>s+inv.monto,0);
-                          return (
-                            <tr style={{background:"#0a1a0f",borderTop:"1px solid #2dd4bf22"}}>
-                              <td style={{padding:"9px 10px",fontSize:9,color:"#2dd4bf",cursor:"pointer"}} onClick={()=>setPant("inversiones")}>
-                                <div>INVERSIONES ({invsAct.length}) ↗</div>
-                                <div style={{fontSize:8,color:"#94a3b8",marginTop:2}}>Capital: {fmtUSD(capInv)}</div>
-                              </td>
-                              {MONEDAS.map(m=><td key={m.id} style={{textAlign:"right",padding:"9px 10px"}}>
-                                {m.id==="USD"
-                                  ?<span style={{fontSize:13,fontWeight:700,color:"#f87171"}}>-{fmt(totalInv)}</span>
-                                  :<span style={{color:"#64748b"}}>—</span>}
-                              </td>)}
-                            </tr>
-                          );
-                        })()}
-                        <tr style={{background:"#0d0d12",borderTop:"2px solid #6366f1"}}>
-                          <td style={{padding:"10px 10px",fontSize:9,color:"#818cf8",fontWeight:700,letterSpacing:1}}>PATRIMONIO TOTAL</td>
-                          {MONEDAS.map(m=><td key={m.id} style={{textAlign:"right",padding:"10px 10px"}}>
-                            <span style={{fontSize:14,fontWeight:700,color:patrimonioTot[m.id]>0?"#818cf8":patrimonioTot[m.id]<0?"#f87171":"#374151"}}>{patrimonioTot[m.id]!==0?fmt(patrimonioTot[m.id]):"—"}</span>
-                          </td>)}
-                        </tr>
-                      </>);
-                    })()}
+                    {/* ── 1. Total CC Clientes ─────────────────────────── */}
+                    <tr>
+                      <td colSpan={MONEDAS_VIS.length+1} style={{padding:"6px 14px 2px",fontSize:8,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,background:"rgba(99,160,255,0.03)",borderTop:"2px solid rgba(99,160,255,0.15)"}}> Total CC Clientes</td>
+                    </tr>
+                    <tr style={{background:"rgba(99,160,255,0.03)"}}>
+                      <td style={{padding:"8px 14px 10px",fontSize:11,color:"#60a5fa",fontWeight:600}}>↳ Suma neta cuentas corrientes</td>
+                      {MONEDAS_VIS.map(m=>(
+                        <td key={m.id} style={{textAlign:"right",padding:"8px 14px 10px",borderBottom:"1px solid rgba(99,160,255,0.08)"}}>
+                          <span style={{fontSize:13,fontWeight:700,color:totsCC[m.id]>0?"#34d399":totsCC[m.id]<0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                            {totsCC[m.id]!==0?fmt(totsCC[m.id]):"—"}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+                    {/* ── 2. Caja Física ───────────────────────────────── */}
+                    <tr>
+                      <td colSpan={MONEDAS_VIS.length+1} style={{padding:"6px 14px 2px",fontSize:8,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,background:"rgba(52,211,153,0.03)",borderTop:"1px solid rgba(52,211,153,0.1)"}}> Caja Física</td>
+                    </tr>
+                    <tr style={{background:"rgba(52,211,153,0.03)"}}>
+                      <td style={{padding:"8px 14px 10px",fontSize:11,color:"#34d399",fontWeight:600}}>↳ Efectivo + Bóveda</td>
+                      {MONEDAS_VIS.map(m=>(
+                        <td key={m.id} style={{textAlign:"right",padding:"8px 14px 10px",borderBottom:"1px solid rgba(52,211,153,0.06)"}}>
+                          <span style={{fontSize:13,fontWeight:700,color:saldos[m.id]>0?"#34d399":saldos[m.id]<0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                            {saldos[m.id]!==0?fmt(saldos[m.id]):"—"}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+                    {/* ── 3. Cheques a Cobrar ──────────────────────────── */}
+                    {totalDifPos>0&&(<>
+                      <tr>
+                        <td colSpan={MONEDAS_VIS.length+1} style={{padding:"6px 14px 2px",fontSize:8,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,background:"rgba(245,158,11,0.03)",borderTop:"1px solid rgba(245,158,11,0.1)"}}> Cheques a Cobrar</td>
+                      </tr>
+                      <tr style={{background:"rgba(245,158,11,0.03)",cursor:"pointer"}} onClick={()=>setPant("cartera")}>
+                        <td style={{padding:"8px 14px 10px",fontSize:11,color:"#f59e0b",fontWeight:600}}>↳ Diferidos pendientes ({difPendPos.length}) ↗</td>
+                        {MONEDAS_VIS.map(m=>(
+                          <td key={m.id} style={{textAlign:"right",padding:"8px 14px 10px",borderBottom:"1px solid rgba(245,158,11,0.06)"}}>
+                            {m.id==="ARS"
+                              ? <span style={{fontSize:13,fontWeight:700,color:"#f59e0b",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmt(totalDifPos)}</span>
+                              : <span style={{color:"rgba(99,160,255,0.2)"}}>—</span>
+                            }
+                          </td>
+                        ))}
+                      </tr>
+                    </>)}
+                    {/* ── 4. Patrimonio Total ──────────────────────────── */}
+                    <tr>
+                      <td colSpan={MONEDAS_VIS.length+1} style={{padding:"8px 14px 3px",fontSize:8,letterSpacing:1.5,color:"#60a5fa",textTransform:"uppercase",fontWeight:700,background:"rgba(99,160,255,0.06)",borderTop:"2px solid rgba(99,160,255,0.2)"}}> Patrimonio Total — TOTAL CONSOLIDADO</td>
+                    </tr>
+                    <tr style={{background:"rgba(99,160,255,0.06)"}}>
+                      <td style={{padding:"10px 14px 12px",fontSize:12,color:"#e8edf5",fontWeight:700}}>TOTAL</td>
+                      {MONEDAS_VIS.map(m=>(
+                        <td key={m.id} style={{textAlign:"right",padding:"10px 14px 12px"}}>
+                          <span style={{fontSize:14,fontWeight:700,color:patrimonioTot[m.id]>0?"#60a5fa":patrimonioTot[m.id]<0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                            {patrimonioTot[m.id]!==0?fmt(patrimonioTot[m.id]):"—"}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
                   </tfoot>
                 </table>
               </div>
