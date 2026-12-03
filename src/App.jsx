@@ -112,10 +112,11 @@ function calcTotalUSD(saldos, cotiz) {
   return total;
 }
 
+const SIDEBAR_W = 200;
 const S = {
-  app:   { minHeight:"100vh", background:"#060810", color:"#cbd5e1", fontFamily:"'Inter',system-ui,sans-serif", fontSize:13 },
-  nav:   { background:"#060810", borderBottom:"1px solid rgba(255,255,255,0.06)", padding:"0 20px", display:"flex", gap:1, overflowX:"auto", alignItems:"center", height:56, position:"sticky", top:0, zIndex:100, backdropFilter:"blur(20px)" },
-  main:  { maxWidth:1320, margin:"0 auto", padding:"28px 20px 100px" },
+  app:   { minHeight:"100vh", background:"#060810", color:"#cbd5e1", fontFamily:"'Inter',system-ui,sans-serif", fontSize:13, display:"flex" },
+  nav:   { width:SIDEBAR_W, minWidth:SIDEBAR_W, background:"#07090f", borderRight:"1px solid rgba(255,255,255,0.055)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, bottom:0, zIndex:100, overflowY:"auto", overflowX:"hidden" },
+  main:  { marginLeft:SIDEBAR_W, flex:1, maxWidth:"calc(1320px + "+SIDEBAR_W+"px)", padding:"28px 28px 100px" },
   card:  { background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.07)", borderRadius:16, padding:20 },
   inp:   (x={}) => ({ width:"100%", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:10, padding:"10px 14px", color:"#e2e8f0", fontFamily:"inherit", fontSize:13, outline:"none", boxSizing:"border-box", transition:"border-color .2s, background .2s", ...x }),
   lbl:   { display:"block", fontSize:10, letterSpacing:1.5, color:"#64748b", textTransform:"uppercase", marginBottom:5, fontWeight:600 },
@@ -154,13 +155,14 @@ if (typeof document !== "undefined") {
     .nav-item { transition: all .15s; border-radius: 8px; }
     .nav-item:hover { background: rgba(255,255,255,0.05) !important; }
     @media (max-width: 768px) {
-      .desktop-nav { display: none !important; }
-      .mobile-nav { display: flex !important; }
+      .sidebar-desktop { display: none !important; }
+      .topbar-mobile { display: flex !important; }
       .hide-mobile { display: none !important; }
       .grid-mobile-1 { grid-template-columns: 1fr !important; }
+      .main-content { margin-left: 0 !important; padding-top: 70px !important; }
     }
     @media (min-width: 769px) {
-      .mobile-nav { display: none !important; }
+      .topbar-mobile { display: none !important; }
       .mobile-menu { display: none !important; }
     }
   `;
@@ -5504,76 +5506,64 @@ function AppInterna({ usuario }) {
           </div>
         </div>
       )}
-      <nav style={S.nav} onClick={e=>{if(masMenu&&!e.target.closest(".mas-menu-wrap"))setMasMenu(false);}}>
+      {/* ── SIDEBAR DESKTOP ───────────────────────────────────────────── */}
+      <nav style={S.nav} className="sidebar-desktop">
         {/* Logo */}
-        <div style={{display:"flex",alignItems:"center",gap:10,marginRight:16,flexShrink:0}}>
-          <div style={{width:32,height:32,borderRadius:10,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",letterSpacing:-1,fontFamily:"'JetBrains Mono',monospace",boxShadow:"0 4px 12px rgba(99,102,241,0.4)"}}>S</div>
-          <div className="hide-mobile">
-            <div style={{fontSize:13,fontWeight:700,color:"#e2e8f0",letterSpacing:.3,fontFamily:"'JetBrains Mono',monospace",lineHeight:1}}>STS</div>
-            <div style={{fontSize:9,color:"#9ca3af",letterSpacing:2,marginTop:1}}>PLATAFORMA</div>
+        <div style={{padding:"20px 16px 16px",borderBottom:"1px solid rgba(255,255,255,0.05)",marginBottom:8}}>
+          <div style={{display:"flex",alignItems:"center",gap:10}}>
+            <div style={{width:32,height:32,borderRadius:10,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",fontFamily:"'JetBrains Mono',monospace",boxShadow:"0 4px 12px rgba(99,102,241,0.3)",flexShrink:0}}>S</div>
+            <div>
+              <div style={{fontSize:13,fontWeight:700,color:"#e2e8f0",letterSpacing:.3,fontFamily:"'JetBrains Mono',monospace",lineHeight:1}}>STS</div>
+              <div style={{fontSize:9,color:"#475569",letterSpacing:2,marginTop:2}}>PLATAFORMA</div>
+            </div>
           </div>
         </div>
 
-        {/* Nav principal desktop */}
-        <div className="desktop-nav" style={{display:"flex",gap:1,flex:1,alignItems:"center"}}>
+        {/* Items principales */}
+        <div style={{padding:"4px 8px"}}>
           {navPrimary.map(n=>{
             const activo=pant===n.id;
             return (
-              <button key={n.id} className="nav-item" onClick={()=>{setPant(n.id);setMasMenu(false);}} style={{
-                padding:"6px 12px",borderRadius:8,border:"none",
-                background:activo?"rgba(255,255,255,0.07)":"transparent",
+              <button key={n.id} onClick={()=>setPant(n.id)} style={{
+                display:"flex",alignItems:"center",width:"100%",textAlign:"left",
+                padding:"8px 10px",marginBottom:2,borderRadius:8,border:"none",
+                background:activo?`rgba(${hexToRgb(n.c)},0.1)`:"transparent",
                 color:activo?n.c:"#475569",
-                fontFamily:"inherit",fontSize:11,fontWeight:activo?600:500,
-                cursor:"pointer",whiteSpace:"nowrap",position:"relative",
+                fontFamily:"inherit",fontSize:12,fontWeight:activo?600:400,cursor:"pointer",
+                borderLeft:activo?`2px solid ${n.c}`:"2px solid transparent",
+                transition:"all .15s",
               }}>
                 {n.label}
-                {activo&&<div style={{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:16,height:2,background:n.c,borderRadius:2}}/>}
               </button>
             );
           })}
-
-          {/* Botón "Más ▾" */}
-          <div className="mas-menu-wrap" style={{position:"relative"}}>
-            <button onClick={()=>setMasMenu(v=>!v)} style={{
-              padding:"6px 12px",borderRadius:8,border:"none",
-              background:masMenu||pantEnMas?"rgba(255,255,255,0.07)":"transparent",
-              color:masMenu||pantEnMas?"#94a3b8":"#475569",
-              fontFamily:"inherit",fontSize:11,fontWeight:masMenu||pantEnMas?600:500,
-              cursor:"pointer",whiteSpace:"nowrap",position:"relative",display:"flex",alignItems:"center",gap:4,
-            }}>
-              {pantEnMas?(navAllItems.find(i=>i.id===pant)?.label||"Más"):"Más"}
-              <span style={{fontSize:9,opacity:.7,marginTop:1}}>{masMenu?"▲":"▾"}</span>
-              {pantEnMas&&!masMenu&&<div style={{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:16,height:2,background:"#94a3b8",borderRadius:2}}/>}
-            </button>
-            {masMenu&&(
-              <div style={{position:"absolute",top:"calc(100% + 6px)",left:0,background:"#0d1117",border:"1px solid rgba(255,255,255,0.08)",borderRadius:12,padding:"10px 0",zIndex:200,minWidth:200,boxShadow:"0 16px 48px rgba(0,0,0,0.6)",backdropFilter:"blur(20px)"}}>
-                {navMasGrupos.map((grupo,gi)=>(
-                  <div key={gi}>
-                    {gi>0&&<div style={{height:1,background:"rgba(255,255,255,0.05)",margin:"6px 0"}}/>}
-                    <div style={{fontSize:9,letterSpacing:2,color:"#374151",padding:"4px 14px 6px",fontWeight:700}}>{grupo.label.toUpperCase()}</div>
-                    {grupo.items.map(n=>{
-                      const activo=pant===n.id;
-                      return (
-                        <button key={n.id} onClick={()=>{setPant(n.id);setMasMenu(false);}} style={{
-                          display:"block",width:"100%",textAlign:"left",
-                          padding:"7px 14px",border:"none",background:activo?"rgba(255,255,255,0.05)":"transparent",
-                          color:activo?n.c:"#64748b",fontFamily:"inherit",fontSize:12,
-                          fontWeight:activo?600:400,cursor:"pointer",
-                          borderLeft:activo?`2px solid ${n.c}`:"2px solid transparent",
-                        }}>
-                          {n.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
 
-        {/* Acciones derecha desktop */}
-        <div style={{paddingLeft:8,paddingRight:4,display:"flex",gap:6,alignItems:"center",flexShrink:0}} className="hide-mobile">
+        {/* Grupos secundarios */}
+        {navMasGrupos.map((grupo,gi)=>(
+          <div key={gi} style={{padding:"12px 8px 4px"}}>
+            <div style={{fontSize:9,letterSpacing:2,color:"#2d3748",fontWeight:700,padding:"0 10px",marginBottom:4}}>{grupo.label.toUpperCase()}</div>
+            {grupo.items.map(n=>{
+              const activo=pant===n.id;
+              return (
+                <button key={n.id} onClick={()=>setPant(n.id)} style={{
+                  display:"flex",alignItems:"center",width:"100%",textAlign:"left",
+                  padding:"7px 10px",marginBottom:1,borderRadius:7,border:"none",
+                  background:activo?`rgba(${hexToRgb(n.c)},0.08)`:"transparent",
+                  color:activo?n.c:"#374151",
+                  fontFamily:"inherit",fontSize:11,fontWeight:activo?600:400,cursor:"pointer",
+                  borderLeft:activo?`2px solid ${n.c}`:"2px solid transparent",
+                  transition:"all .15s",
+                }}>
+                  {n.label}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+
+        {/* Footer sidebar */}
+        <div style={{marginTop:"auto",padding:"12px 8px",borderTop:"1px solid rgba(255,255,255,0.05)"}}>
           <button onClick={async()=>{
             setRefreshing(true);
             const {data:opsData}=await SB.from("operaciones").select("*").order("hora",{ascending:true});
@@ -5581,34 +5571,36 @@ function AppInterna({ usuario }) {
             setUltimoRefresh(new Date());
             setRefreshing(false);
             notify("Operaciones actualizadas");
-          }} style={{padding:"4px 8px",borderRadius:6,background:"transparent",border:"1px solid #1f2937",color:refreshing?"#4ade80":"#374151",fontFamily:"inherit",fontSize:11,cursor:"pointer"}}>
-            {refreshing?"↻ ...":"↻"}
+          }} style={{display:"block",width:"100%",padding:"7px 10px",borderRadius:7,background:"transparent",border:"1px solid rgba(255,255,255,0.06)",color:refreshing?"#4ade80":"#374151",fontFamily:"inherit",fontSize:11,cursor:"pointer",marginBottom:6,textAlign:"left"}}>
+            {refreshing?"↻ Actualizando…":"↻ Actualizar"}
           </button>
-          <button onClick={async()=>{ await SB.auth.signOut(); }} style={{padding:"4px 10px",borderRadius:6,background:"transparent",border:"1px solid rgba(255,255,255,0.08)",color:"#64748b",fontFamily:"inherit",fontSize:10,cursor:"pointer"}}>
-            {usuario?.email?.split("@")[0]} · salir
-          </button>
-        </div>
-
-        {/* Mobile — solo nombre de pantalla + hamburguesa */}
-        <div className="mobile-nav" style={{display:"none",flex:1,justifyContent:"flex-end",alignItems:"center",gap:8}}>
-          <span style={{fontSize:12,fontWeight:600,color:navAllItems.find(n=>n.id===pant)?.c||"#e2e8f0",fontFamily:"'JetBrains Mono',monospace"}}>
-            {navAllItems.find(n=>n.id===pant)?.label}
-          </span>
-          <button onClick={()=>setMobileMenu(v=>!v)} style={{background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:8,padding:"7px 11px",color:"#94a3b8",cursor:"pointer",fontFamily:"inherit",fontSize:13}}>
-            {mobileMenu?"✕":"☰"}
+          <div style={{fontSize:10,color:"#2d3748",padding:"0 10px 4px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{usuario?.email?.split("@")[0]}</div>
+          <button onClick={async()=>{ await SB.auth.signOut(); }} style={{display:"block",width:"100%",padding:"7px 10px",borderRadius:7,background:"transparent",border:"none",color:"#374151",fontFamily:"inherit",fontSize:11,cursor:"pointer",textAlign:"left"}}>
+            Cerrar sesión
           </button>
         </div>
       </nav>
 
-      {/* Mobile menu — todos los items agrupados */}
+      {/* ── TOPBAR MOBILE ─────────────────────────────────────────────── */}
+      <div className="topbar-mobile" style={{display:"none",position:"fixed",top:0,left:0,right:0,height:52,background:"#07090f",borderBottom:"1px solid rgba(255,255,255,0.06)",zIndex:100,padding:"0 16px",alignItems:"center",gap:10}}>
+        <div style={{width:28,height:28,borderRadius:8,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:"#fff",fontFamily:"'JetBrains Mono',monospace"}}>S</div>
+        <span style={{fontSize:12,fontWeight:600,color:navAllItems.find(n=>n.id===pant)?.c||"#e2e8f0",flex:1}}>
+          {navAllItems.find(n=>n.id===pant)?.label}
+        </span>
+        <button onClick={()=>setMobileMenu(v=>!v)} style={{background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:8,padding:"6px 10px",color:"#94a3b8",cursor:"pointer",fontFamily:"inherit",fontSize:13}}>
+          {mobileMenu?"✕":"☰"}
+        </button>
+      </div>
+
+      {/* Mobile menu */}
       {mobileMenu&&(
-        <div className="mobile-menu" style={{position:"fixed",inset:0,top:56,background:"rgba(6,8,16,0.97)",zIndex:99,padding:16,overflowY:"auto",backdropFilter:"blur(20px)"}}>
-          <div style={{marginBottom:16}}>
-            <div style={{fontSize:9,letterSpacing:2,color:"#374151",marginBottom:8,fontWeight:700}}>PRINCIPAL</div>
+        <div className="mobile-menu" style={{position:"fixed",inset:0,top:52,background:"rgba(6,8,16,0.97)",zIndex:99,padding:16,overflowY:"auto",backdropFilter:"blur(20px)"}}>
+          <div style={{marginBottom:14}}>
+            <div style={{fontSize:9,letterSpacing:2,color:"#374151",marginBottom:6,fontWeight:700,padding:"0 4px"}}>PRINCIPAL</div>
             {navPrimary.map(n=>(
               <button key={n.id} onClick={()=>{setPant(n.id);setMobileMenu(false);}} style={{
                 display:"block",width:"100%",textAlign:"left",
-                padding:"13px 16px",marginBottom:4,borderRadius:10,
+                padding:"11px 14px",marginBottom:3,borderRadius:9,
                 border:"1px solid "+(pant===n.id?`rgba(${hexToRgb(n.c)},0.3)`:"rgba(255,255,255,0.05)"),
                 background:pant===n.id?`rgba(${hexToRgb(n.c)},0.08)`:"rgba(255,255,255,0.02)",
                 color:pant===n.id?n.c:"#64748b",
@@ -5617,28 +5609,29 @@ function AppInterna({ usuario }) {
             ))}
           </div>
           {navMasGrupos.map((grupo,gi)=>(
-            <div key={gi} style={{marginBottom:16}}>
-              <div style={{fontSize:9,letterSpacing:2,color:"#374151",marginBottom:8,fontWeight:700}}>{grupo.label.toUpperCase()}</div>
+            <div key={gi} style={{marginBottom:14}}>
+              <div style={{fontSize:9,letterSpacing:2,color:"#374151",marginBottom:6,fontWeight:700,padding:"0 4px"}}>{grupo.label.toUpperCase()}</div>
               {grupo.items.map(n=>(
                 <button key={n.id} onClick={()=>{setPant(n.id);setMobileMenu(false);}} style={{
                   display:"block",width:"100%",textAlign:"left",
-                  padding:"11px 16px",marginBottom:4,borderRadius:10,
+                  padding:"10px 14px",marginBottom:3,borderRadius:9,
                   border:"1px solid "+(pant===n.id?`rgba(${hexToRgb(n.c)},0.3)`:"rgba(255,255,255,0.05)"),
                   background:pant===n.id?`rgba(${hexToRgb(n.c)},0.08)`:"rgba(255,255,255,0.02)",
                   color:pant===n.id?n.c:"#64748b",
-                  fontFamily:"inherit",fontSize:13,fontWeight:pant===n.id?600:400,cursor:"pointer"
+                  fontFamily:"inherit",fontSize:12,fontWeight:pant===n.id?600:400,cursor:"pointer"
                 }}>{n.label}</button>
               ))}
             </div>
           ))}
-          <div style={{borderTop:"1px solid rgba(255,255,255,0.05)",paddingTop:16,display:"flex",gap:8}}>
-            <button onClick={async()=>{ await SB.auth.signOut(); }} style={{flex:1,padding:"10px",borderRadius:8,background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.06)",color:"#64748b",fontFamily:"inherit",fontSize:12,cursor:"pointer"}}>
-              {usuario?.email?.split("@")[0]} · salir
+          <div style={{borderTop:"1px solid rgba(255,255,255,0.05)",paddingTop:14}}>
+            <button onClick={async()=>{ await SB.auth.signOut(); }} style={{width:"100%",padding:"10px",borderRadius:8,background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.06)",color:"#64748b",fontFamily:"inherit",fontSize:12,cursor:"pointer"}}>
+              {usuario?.email?.split("@")[0]} · Cerrar sesión
             </button>
           </div>
         </div>
       )}
-      <main style={S.main}>
+
+      <main style={S.main} className="main-content">
 
         {pant==="home"&&(()=>{
           const difPend=diferidos.filter(d=>!d.cobrado);
