@@ -3974,6 +3974,7 @@ function AppInterna({ usuario }) {
   const [tDestinos, setTDestinos] = useState([{id:1,clienteId:"",buscar:"",monto:"",pct:"",nota:""}]);
   const [trade, setTrade] = useState({ modo:"spread_pct", dir:"vendo_base", mBase:"USDT", mQuote:"USD", cant:"", pp:"", po:"", prp:"", pro:"", cCant:"", cPm:"", cPc:"", cCot:"" });
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [masMenu, setMasMenu] = useState(false);
   const [ultimaCotiz, setUltimaCotiz] = useState({ARS:"",BRL:"",GBP:"",EUR:"",USDT:"1"});
   const [gastos, setGastos] = useState([]);
   const [formGasto, setFormGasto] = useState({categoria:"Alquiler",monto:"",moneda:"ARS",nota:"",fecha:hoy,usaCC:false});
@@ -5241,28 +5242,41 @@ function AppInterna({ usuario }) {
   const varUSD=ultimoCierre&&penultimoCierre?ultimoCierre.total_usd-penultimoCierre.total_usd:null;
   const grafData=useMemo(()=>cierres.filter(c=>c.total_usd).map(c=>({x:c.fecha,y:c.total_usd})),[cierres]);
 
-  const navItems=[
-    {id:"home",label:"Dashboard",c:"#38bdf8"},
-    {id:"ape",label:"Apertura",c:"#4ade80"},
-    {id:"ops",label:"Operaciones",c:"#f59e0b"},
-    {id:"libro",label:"Movimientos",c:"#38bdf8"},
-    {id:"cartera",label:"Cartera",c:"#c084fc"},
-    {id:"clientes",label:"Clientes"+(clientes.length?" ("+clientes.length+")":""),c:"#34d399"},
-    {id:"posicion",label:"Posicion",c:"#e879f9"},
-    {id:"historial",label:"Historial",c:"#fb923c"},
-    {id:"evolucion",label:"Evolucion USD",c:"#4ade80"},
-    {id:"resumen_socios",label:"Por socio",c:"#34d399"},
-    {id:"gastos",label:"Gastos",c:"#f43f5e"},
-    {id:"socios",label:"Socios",c:"#a78bfa"},
-    {id:"referidores",label:"Referidores",c:"#fb923c"},
-    {id:"inversiones",label:"Inversiones",c:"#2dd4bf"},
-    {id:"analisis",label:"Análisis CPP",c:"#f59e0b"},
-    {id:"cotizaciones",label:"Cotizaciones",c:"#38bdf8"},
-    {id:"pnl",label:"P&L",c:"#f472b6"},
-    {id:"recaudadora",label:"Recaudadora",c:"#e879f9"},
-    {id:"libro",label:"Movimientos",c:"#34d399"},
-    {id:"cierre",label:cajaCerrada?"CERRADO":"Cierre",c:"#94a3b8"},
-  ].filter(p=>rolUsuario==="admin"||!["evolucion","socios","cierre"].includes(p.id));
+  // Solapas principales — siempre visibles
+  const navPrimary=[
+    {id:"home",    label:"Dashboard",   c:"#38bdf8"},
+    {id:"ops",     label:"Operaciones", c:"#f59e0b"},
+    {id:"clientes",label:"Clientes"+(clientes.length?" ("+clientes.length+")":""), c:"#34d399"},
+    {id:"posicion",label:"Posición",    c:"#e879f9"},
+    {id:"cierre",  label:cajaCerrada?"🔒 Cerrado":"Cierre", c:"#94a3b8"},
+  ].filter(p=>rolUsuario==="admin"||p.id!=="cierre");
+
+  // Grupos del menú "Más"
+  const navMasGrupos=[
+    { label:"Operacional", items:[
+      {id:"ape",          label:"Apertura",       c:"#4ade80"},
+      {id:"libro",        label:"Movimientos",    c:"#38bdf8"},
+      {id:"cartera",      label:"Cartera",        c:"#c084fc"},
+      {id:"historial",    label:"Historial",      c:"#fb923c"},
+      {id:"recaudadora",  label:"Recaudadora",    c:"#e879f9"},
+    ]},
+    { label:"Financiero", items:[
+      {id:"analisis",     label:"Análisis CPP",   c:"#f59e0b"},
+      {id:"pnl",          label:"P&L",            c:"#f472b6"},
+      {id:"inversiones",  label:"Inversiones",    c:"#2dd4bf"},
+      {id:"evolucion",    label:"Evolución USD",  c:"#4ade80"},
+      {id:"cotizaciones", label:"Cotizaciones",   c:"#38bdf8"},
+    ]},
+    { label:"Configuración", items:[
+      {id:"gastos",       label:"Gastos",         c:"#f43f5e"},
+      {id:"socios",       label:"Socios",         c:"#a78bfa"},
+      {id:"resumen_socios",label:"Por socio",     c:"#34d399"},
+      {id:"referidores",  label:"Referidores",    c:"#fb923c"},
+    ].filter(p=>rolUsuario==="admin"||!["socios","resumen_socios"].includes(p.id))},
+  ];
+  // Todos los items (para mobile y para saber si pant está en "Más")
+  const navAllItems=[...navPrimary,...navMasGrupos.flatMap(g=>g.items)];
+  const pantEnMas = navMasGrupos.some(g=>g.items.some(i=>i.id===pant));
 
   // ===== HELPER BUSCADOR CC =====
   function DropdownCC({buscar, filtrados, onSelect, onCrear}) {
@@ -5490,65 +5504,138 @@ function AppInterna({ usuario }) {
           </div>
         </div>
       )}
-      <nav style={S.nav}>
+      <nav style={S.nav} onClick={e=>{if(masMenu&&!e.target.closest(".mas-menu-wrap"))setMasMenu(false);}}>
+        {/* Logo */}
         <div style={{display:"flex",alignItems:"center",gap:10,marginRight:16,flexShrink:0}}>
           <div style={{width:32,height:32,borderRadius:10,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",letterSpacing:-1,fontFamily:"'JetBrains Mono',monospace",boxShadow:"0 4px 12px rgba(99,102,241,0.4)"}}>S</div>
           <div className="hide-mobile">
             <div style={{fontSize:13,fontWeight:700,color:"#e2e8f0",letterSpacing:.3,fontFamily:"'JetBrains Mono',monospace",lineHeight:1}}>STS</div>
-            <div style={{fontSize:9,color:"#9ca3af",letterSpacing:2,marginTop:1}}>FINANCIERA</div>
+            <div style={{fontSize:9,color:"#9ca3af",letterSpacing:2,marginTop:1}}>PLATAFORMA</div>
           </div>
         </div>
-        <div style={{marginLeft:"auto",paddingRight:8,display:"flex",gap:6,alignItems:"center"}} className="hide-mobile">
+
+        {/* Nav principal desktop */}
+        <div className="desktop-nav" style={{display:"flex",gap:1,flex:1,alignItems:"center"}}>
+          {navPrimary.map(n=>{
+            const activo=pant===n.id;
+            return (
+              <button key={n.id} className="nav-item" onClick={()=>{setPant(n.id);setMasMenu(false);}} style={{
+                padding:"6px 12px",borderRadius:8,border:"none",
+                background:activo?"rgba(255,255,255,0.07)":"transparent",
+                color:activo?n.c:"#475569",
+                fontFamily:"inherit",fontSize:11,fontWeight:activo?600:500,
+                cursor:"pointer",whiteSpace:"nowrap",position:"relative",
+              }}>
+                {n.label}
+                {activo&&<div style={{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:16,height:2,background:n.c,borderRadius:2}}/>}
+              </button>
+            );
+          })}
+
+          {/* Botón "Más ▾" */}
+          <div className="mas-menu-wrap" style={{position:"relative"}}>
+            <button onClick={()=>setMasMenu(v=>!v)} style={{
+              padding:"6px 12px",borderRadius:8,border:"none",
+              background:masMenu||pantEnMas?"rgba(255,255,255,0.07)":"transparent",
+              color:masMenu||pantEnMas?"#94a3b8":"#475569",
+              fontFamily:"inherit",fontSize:11,fontWeight:masMenu||pantEnMas?600:500,
+              cursor:"pointer",whiteSpace:"nowrap",position:"relative",display:"flex",alignItems:"center",gap:4,
+            }}>
+              {pantEnMas?(navAllItems.find(i=>i.id===pant)?.label||"Más"):"Más"}
+              <span style={{fontSize:9,opacity:.7,marginTop:1}}>{masMenu?"▲":"▾"}</span>
+              {pantEnMas&&!masMenu&&<div style={{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:16,height:2,background:"#94a3b8",borderRadius:2}}/>}
+            </button>
+            {masMenu&&(
+              <div style={{position:"absolute",top:"calc(100% + 6px)",left:0,background:"#0d1117",border:"1px solid rgba(255,255,255,0.08)",borderRadius:12,padding:"10px 0",zIndex:200,minWidth:200,boxShadow:"0 16px 48px rgba(0,0,0,0.6)",backdropFilter:"blur(20px)"}}>
+                {navMasGrupos.map((grupo,gi)=>(
+                  <div key={gi}>
+                    {gi>0&&<div style={{height:1,background:"rgba(255,255,255,0.05)",margin:"6px 0"}}/>}
+                    <div style={{fontSize:9,letterSpacing:2,color:"#374151",padding:"4px 14px 6px",fontWeight:700}}>{grupo.label.toUpperCase()}</div>
+                    {grupo.items.map(n=>{
+                      const activo=pant===n.id;
+                      return (
+                        <button key={n.id} onClick={()=>{setPant(n.id);setMasMenu(false);}} style={{
+                          display:"block",width:"100%",textAlign:"left",
+                          padding:"7px 14px",border:"none",background:activo?"rgba(255,255,255,0.05)":"transparent",
+                          color:activo?n.c:"#64748b",fontFamily:"inherit",fontSize:12,
+                          fontWeight:activo?600:400,cursor:"pointer",
+                          borderLeft:activo?`2px solid ${n.c}`:"2px solid transparent",
+                        }}>
+                          {n.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Acciones derecha desktop */}
+        <div style={{paddingLeft:8,paddingRight:4,display:"flex",gap:6,alignItems:"center",flexShrink:0}} className="hide-mobile">
           <button onClick={async()=>{
             setRefreshing(true);
-            // Solo recargar operaciones del dia - NO recargar CCs para no pisar movimientos locales
             const {data:opsData}=await SB.from("operaciones").select("*").order("hora",{ascending:true});
             if(opsData) setOps(opsData.map(o=>({...(o.datos||{}),id:o.id,fecha:o.fecha||o.datos?.fecha,hora:o.hora||o.datos?.hora,tipo:o.tipo})));
             setUltimoRefresh(new Date());
             setRefreshing(false);
             notify("Operaciones actualizadas");
           }} style={{padding:"4px 8px",borderRadius:6,background:"transparent",border:"1px solid #1f2937",color:refreshing?"#4ade80":"#374151",fontFamily:"inherit",fontSize:11,cursor:"pointer"}}>
-            {refreshing?"↻ ...":"↻ Actualizar"}
+            {refreshing?"↻ ...":"↻"}
           </button>
           <button onClick={async()=>{ await SB.auth.signOut(); }} style={{padding:"4px 10px",borderRadius:6,background:"transparent",border:"1px solid rgba(255,255,255,0.08)",color:"#64748b",fontFamily:"inherit",fontSize:10,cursor:"pointer"}}>
-            {usuario?.email?.split("@")[0]} - salir
+            {usuario?.email?.split("@")[0]} · salir
           </button>
         </div>
-        <div className="desktop-nav" style={{display:"flex",gap:1,flex:1,overflowX:"auto"}}>
-          {navItems.map(n=>(
-            <button key={n.id} className="nav-item" onClick={()=>setPant(n.id)} style={{
-              padding:"6px 12px",borderRadius:8,border:"none",
-              background:pant===n.id?"rgba(255,255,255,0.07)":"transparent",
-              color:pant===n.id?n.c:"#475569",
-              fontFamily:"inherit",fontSize:11,fontWeight:pant===n.id?600:500,
-              cursor:"pointer",whiteSpace:"nowrap",position:"relative",
-            }}>
-              {n.label}
-              {pant===n.id&&<div style={{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:16,height:2,background:n.c,borderRadius:2}}/>}
-            </button>
-          ))}
-        </div>
+
+        {/* Mobile — solo nombre de pantalla + hamburguesa */}
         <div className="mobile-nav" style={{display:"none",flex:1,justifyContent:"flex-end",alignItems:"center",gap:8}}>
-          <span style={{fontSize:12,fontWeight:600,color:navItems.find(n=>n.id===pant)?.c||"#e2e8f0",fontFamily:"'JetBrains Mono',monospace"}}>
-            {navItems.find(n=>n.id===pant)?.label}
+          <span style={{fontSize:12,fontWeight:600,color:navAllItems.find(n=>n.id===pant)?.c||"#e2e8f0",fontFamily:"'JetBrains Mono',monospace"}}>
+            {navAllItems.find(n=>n.id===pant)?.label}
           </span>
           <button onClick={()=>setMobileMenu(v=>!v)} style={{background:"rgba(255,255,255,0.05)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:8,padding:"7px 11px",color:"#94a3b8",cursor:"pointer",fontFamily:"inherit",fontSize:13}}>
             {mobileMenu?"✕":"☰"}
           </button>
         </div>
       </nav>
+
+      {/* Mobile menu — todos los items agrupados */}
       {mobileMenu&&(
         <div className="mobile-menu" style={{position:"fixed",inset:0,top:56,background:"rgba(6,8,16,0.97)",zIndex:99,padding:16,overflowY:"auto",backdropFilter:"blur(20px)"}}>
-          {navItems.map(n=>(
-            <button key={n.id} onClick={()=>{setPant(n.id);setMobileMenu(false);}} style={{
-              display:"block",width:"100%",textAlign:"left",
-              padding:"14px 18px",marginBottom:6,borderRadius:12,
-              border:"1px solid "+(pant===n.id?"rgba("+hexToRgb(n.c)+",0.3)":"rgba(255,255,255,0.06)"),
-              background:pant===n.id?"rgba("+hexToRgb(n.c)+",0.08)":"rgba(255,255,255,0.02)",
-              color:pant===n.id?n.c:"#64748b",
-              fontFamily:"inherit",fontSize:14,fontWeight:pant===n.id?600:400,cursor:"pointer"
-            }}>{n.label}</button>
+          <div style={{marginBottom:16}}>
+            <div style={{fontSize:9,letterSpacing:2,color:"#374151",marginBottom:8,fontWeight:700}}>PRINCIPAL</div>
+            {navPrimary.map(n=>(
+              <button key={n.id} onClick={()=>{setPant(n.id);setMobileMenu(false);}} style={{
+                display:"block",width:"100%",textAlign:"left",
+                padding:"13px 16px",marginBottom:4,borderRadius:10,
+                border:"1px solid "+(pant===n.id?`rgba(${hexToRgb(n.c)},0.3)`:"rgba(255,255,255,0.05)"),
+                background:pant===n.id?`rgba(${hexToRgb(n.c)},0.08)`:"rgba(255,255,255,0.02)",
+                color:pant===n.id?n.c:"#64748b",
+                fontFamily:"inherit",fontSize:13,fontWeight:pant===n.id?600:400,cursor:"pointer"
+              }}>{n.label}</button>
+            ))}
+          </div>
+          {navMasGrupos.map((grupo,gi)=>(
+            <div key={gi} style={{marginBottom:16}}>
+              <div style={{fontSize:9,letterSpacing:2,color:"#374151",marginBottom:8,fontWeight:700}}>{grupo.label.toUpperCase()}</div>
+              {grupo.items.map(n=>(
+                <button key={n.id} onClick={()=>{setPant(n.id);setMobileMenu(false);}} style={{
+                  display:"block",width:"100%",textAlign:"left",
+                  padding:"11px 16px",marginBottom:4,borderRadius:10,
+                  border:"1px solid "+(pant===n.id?`rgba(${hexToRgb(n.c)},0.3)`:"rgba(255,255,255,0.05)"),
+                  background:pant===n.id?`rgba(${hexToRgb(n.c)},0.08)`:"rgba(255,255,255,0.02)",
+                  color:pant===n.id?n.c:"#64748b",
+                  fontFamily:"inherit",fontSize:13,fontWeight:pant===n.id?600:400,cursor:"pointer"
+                }}>{n.label}</button>
+              ))}
+            </div>
           ))}
+          <div style={{borderTop:"1px solid rgba(255,255,255,0.05)",paddingTop:16,display:"flex",gap:8}}>
+            <button onClick={async()=>{ await SB.auth.signOut(); }} style={{flex:1,padding:"10px",borderRadius:8,background:"rgba(255,255,255,0.03)",border:"1px solid rgba(255,255,255,0.06)",color:"#64748b",fontFamily:"inherit",fontSize:12,cursor:"pointer"}}>
+              {usuario?.email?.split("@")[0]} · salir
+            </button>
+          </div>
         </div>
       )}
       <main style={S.main}>
