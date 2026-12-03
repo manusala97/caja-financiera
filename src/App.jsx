@@ -4,15 +4,15 @@ import { createClient } from "@supabase/supabase-js";
 // ── LOADING SCREEN ─────────────────────────────────────────────────────────────
 function STSLoadingScreen() {
   return (
-    <div style={{position:"fixed",inset:0,background:"#05070f",display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden",fontFamily:"'Inter',sans-serif"}}>
+    <div style={{position:"fixed",inset:0,background:"#0c1220",display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden",fontFamily:"'Inter',sans-serif"}}>
       <style>{`
         @keyframes blobIn{to{opacity:1}}
         @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
         @keyframes spin{to{transform:rotate(360deg)}}
         .sts-blob{position:fixed;border-radius:50%;filter:blur(80px);opacity:0;animation:blobIn 1.2s ease forwards}
-        .sts-blob-1{width:500px;height:500px;background:radial-gradient(circle,rgba(99,102,241,0.35),transparent 70%);top:-120px;left:-100px;animation-delay:0s}
-        .sts-blob-2{width:400px;height:400px;background:radial-gradient(circle,rgba(52,211,153,0.2),transparent 70%);bottom:-80px;right:-80px;animation-delay:.15s}
-        .sts-blob-3{width:300px;height:300px;background:radial-gradient(circle,rgba(139,92,246,0.18),transparent 70%);top:50%;right:10%;animation-delay:.3s}
+        .sts-blob-1{width:500px;height:500px;background:radial-gradient(circle,rgba(96,165,250,0.25),transparent 70%);top:-120px;left:-100px;animation-delay:0s}
+        .sts-blob-2{width:400px;height:400px;background:radial-gradient(circle,rgba(52,211,153,0.15),transparent 70%);bottom:-80px;right:-80px;animation-delay:.15s}
+        .sts-blob-3{width:300px;height:300px;background:radial-gradient(circle,rgba(96,165,250,0.12),transparent 70%);top:50%;right:10%;animation-delay:.3s}
         .sts-center{display:flex;flex-direction:column;align-items:center;gap:32px;animation:fadeUp .6s cubic-bezier(.16,1,.3,1) .2s both}
         .sts-spinner{width:36px;height:36px;border-radius:50%;border:1.5px solid rgba(255,255,255,0.06);border-top-color:rgba(255,255,255,0.5);animation:spin .9s linear infinite}
       `}</style>
@@ -112,15 +112,18 @@ function calcTotalUSD(saldos, cotiz) {
   return total;
 }
 
+// ── PALETA: Azul Noche ──────────────────────────────────────────────────────
+// bg1:#0f1623  bg2:#0c1220  nav:#090f1a  border:rgba(99,160,255,0.1)
+// fg1:#e8edf5  fg2:#a8c0d6  fg3:#6b8aad  accent:#60a5fa  accent2:#34d399
 const SIDEBAR_W = 200;
 const S = {
-  app:   { minHeight:"100vh", background:"#060810", color:"#cbd5e1", fontFamily:"'Inter',system-ui,sans-serif", fontSize:13, display:"flex" },
-  nav:   { width:SIDEBAR_W, minWidth:SIDEBAR_W, background:"#07090f", borderRight:"1px solid rgba(255,255,255,0.055)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, bottom:0, zIndex:100, overflowY:"auto", overflowX:"hidden" },
+  app:   { minHeight:"100vh", background:"#0f1623", color:"#a8c0d6", fontFamily:"'Inter',system-ui,sans-serif", fontSize:13, display:"flex" },
+  nav:   { width:SIDEBAR_W, minWidth:SIDEBAR_W, background:"#090f1a", borderRight:"1px solid rgba(99,160,255,0.1)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, bottom:0, zIndex:100, overflowY:"auto", overflowX:"hidden" },
   main:  { marginLeft:SIDEBAR_W, flex:1, maxWidth:"calc(1320px + "+SIDEBAR_W+"px)", padding:"28px 28px 100px" },
-  card:  { background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.07)", borderRadius:16, padding:20 },
-  inp:   (x={}) => ({ width:"100%", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:10, padding:"10px 14px", color:"#e2e8f0", fontFamily:"inherit", fontSize:13, outline:"none", boxSizing:"border-box", transition:"border-color .2s, background .2s", ...x }),
-  lbl:   { display:"block", fontSize:10, letterSpacing:1.5, color:"#64748b", textTransform:"uppercase", marginBottom:5, fontWeight:600 },
-  btn:   (on,c="#34d399") => ({ padding:"7px 15px", borderRadius:8, border:"1px solid", borderColor:on?c+"99":"rgba(255,255,255,0.08)", background:on?"rgba("+hexToRgb(c)+",0.12)":"transparent", color:on?c:"#475569", fontFamily:"inherit", fontSize:11, fontWeight:600, cursor:"pointer", whiteSpace:"nowrap", transition:"all .2s" }),
+  card:  { background:"#0c1220", border:"1px solid rgba(99,160,255,0.1)", borderRadius:16, padding:20 },
+  inp:   (x={}) => ({ width:"100%", background:"rgba(99,160,255,0.04)", border:"1px solid rgba(99,160,255,0.12)", borderRadius:10, padding:"10px 14px", color:"#e8edf5", fontFamily:"inherit", fontSize:13, outline:"none", boxSizing:"border-box", transition:"border-color .2s, background .2s", ...x }),
+  lbl:   { display:"block", fontSize:10, letterSpacing:1.5, color:"#6b8aad", textTransform:"uppercase", marginBottom:5, fontWeight:600 },
+  btn:   (on,c="#34d399") => ({ padding:"7px 15px", borderRadius:8, border:"1px solid", borderColor:on?c+"99":"rgba(99,160,255,0.15)", background:on?"rgba("+hexToRgb(c)+",0.12)":"transparent", color:on?c:"#6b8aad", fontFamily:"inherit", fontSize:11, fontWeight:600, cursor:"pointer", whiteSpace:"nowrap", transition:"all .2s" }),
   grid:  (cols,gap=12) => ({ display:"grid", gridTemplateColumns:cols, gap }),
   toast: (ok) => ({ position:"fixed", bottom:24, right:24, zIndex:9999, background:ok?"rgba(5,46,22,0.95)":"rgba(28,5,5,0.95)", border:"1px solid "+(ok?"#34d39966":"#f43f5e66"), color:ok?"#34d399":"#f87171", padding:"12px 20px", borderRadius:12, fontSize:13, fontWeight:600, boxShadow:"0 20px 60px #00000099", backdropFilter:"blur(20px)" }),
 };
@@ -136,24 +139,24 @@ if (typeof document !== "undefined") {
   style.textContent = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap');
     *, *::before, *::after { box-sizing: border-box; }
-    body { background: #060810; }
+    body { background: #0f1623; }
     ::-webkit-scrollbar { width: 3px; height: 3px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb { background: rgba(99,160,255,0.15); border-radius: 2px; }
     input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
-    select option { background: #0d1117; }
-    input:focus, select:focus { border-color: rgba(99,102,241,0.5) !important; background: rgba(99,102,241,0.05) !important; }
+    select option { background: #0c1220; color: #e8edf5; }
+    input:focus, select:focus { border-color: rgba(96,165,250,0.5) !important; background: rgba(96,165,250,0.05) !important; }
     .mono { font-family: 'JetBrains Mono', monospace !important; }
-    .btn-glow:hover { box-shadow: 0 0 20px rgba(99,102,241,0.3); }
+    .btn-glow:hover { box-shadow: 0 0 20px rgba(96,165,250,0.25); }
     .card-glass { backdrop-filter: blur(10px); }
     .fade-in { animation: fadeIn .3s ease; }
     @keyframes fadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
     .op-row { transition: background .15s; }
-    .op-row:hover { background: rgba(255,255,255,0.02) !important; }
+    .op-row:hover { background: rgba(99,160,255,0.03) !important; }
     .saldo-card { transition: all .2s; cursor: pointer; }
-    .saldo-card:hover { border-color: rgba(255,255,255,0.15) !important; transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+    .saldo-card:hover { border-color: rgba(96,165,250,0.25) !important; transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
     .nav-item { transition: all .15s; border-radius: 8px; }
-    .nav-item:hover { background: rgba(255,255,255,0.05) !important; }
+    .nav-item:hover { background: rgba(99,160,255,0.06) !important; }
     @media (max-width: 768px) {
       .sidebar-desktop { display: none !important; }
       .topbar-mobile { display: flex !important; }
@@ -5509,12 +5512,12 @@ function AppInterna({ usuario }) {
       {/* ── SIDEBAR DESKTOP ───────────────────────────────────────────── */}
       <nav style={S.nav} className="sidebar-desktop">
         {/* Logo */}
-        <div style={{padding:"20px 16px 16px",borderBottom:"1px solid rgba(255,255,255,0.05)",marginBottom:8}}>
+        <div style={{padding:"20px 16px 16px",borderBottom:"1px solid rgba(99,160,255,0.1)",marginBottom:8}}>
           <div style={{display:"flex",alignItems:"center",gap:10}}>
-            <div style={{width:32,height:32,borderRadius:10,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",fontFamily:"'JetBrains Mono',monospace",boxShadow:"0 4px 12px rgba(99,102,241,0.3)",flexShrink:0}}>S</div>
+            <div style={{width:32,height:32,borderRadius:10,background:"linear-gradient(135deg,#60a5fa,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:"#fff",fontFamily:"'JetBrains Mono',monospace",boxShadow:"0 4px 12px rgba(96,165,250,0.3)",flexShrink:0}}>S</div>
             <div>
-              <div style={{fontSize:13,fontWeight:700,color:"#e2e8f0",letterSpacing:.3,fontFamily:"'JetBrains Mono',monospace",lineHeight:1}}>STS</div>
-              <div style={{fontSize:9,color:"#475569",letterSpacing:2,marginTop:2}}>PLATAFORMA</div>
+              <div style={{fontSize:13,fontWeight:700,color:"#e8edf5",letterSpacing:.3,fontFamily:"'JetBrains Mono',monospace",lineHeight:1}}>STS</div>
+              <div style={{fontSize:9,color:"#6b8aad",letterSpacing:2,marginTop:2}}>PLATAFORMA</div>
             </div>
           </div>
         </div>
@@ -5524,11 +5527,11 @@ function AppInterna({ usuario }) {
           {navPrimary.map(n=>{
             const activo=pant===n.id;
             return (
-              <button key={n.id} onClick={()=>setPant(n.id)} style={{
+              <button key={n.id} onClick={()=>setPant(n.id)} className="nav-item" style={{
                 display:"flex",alignItems:"center",width:"100%",textAlign:"left",
                 padding:"8px 10px",marginBottom:2,borderRadius:8,border:"none",
                 background:activo?`rgba(${hexToRgb(n.c)},0.1)`:"transparent",
-                color:activo?n.c:"#475569",
+                color:activo?n.c:"#6b8aad",
                 fontFamily:"inherit",fontSize:12,fontWeight:activo?600:400,cursor:"pointer",
                 borderLeft:activo?`2px solid ${n.c}`:"2px solid transparent",
                 transition:"all .15s",
@@ -5542,15 +5545,15 @@ function AppInterna({ usuario }) {
         {/* Grupos secundarios */}
         {navMasGrupos.map((grupo,gi)=>(
           <div key={gi} style={{padding:"12px 8px 4px"}}>
-            <div style={{fontSize:9,letterSpacing:2,color:"#2d3748",fontWeight:700,padding:"0 10px",marginBottom:4}}>{grupo.label.toUpperCase()}</div>
+            <div style={{fontSize:9,letterSpacing:2,color:"#3a5070",fontWeight:700,padding:"0 10px",marginBottom:4}}>{grupo.label.toUpperCase()}</div>
             {grupo.items.map(n=>{
               const activo=pant===n.id;
               return (
-                <button key={n.id} onClick={()=>setPant(n.id)} style={{
+                <button key={n.id} onClick={()=>setPant(n.id)} className="nav-item" style={{
                   display:"flex",alignItems:"center",width:"100%",textAlign:"left",
                   padding:"7px 10px",marginBottom:1,borderRadius:7,border:"none",
                   background:activo?`rgba(${hexToRgb(n.c)},0.08)`:"transparent",
-                  color:activo?n.c:"#374151",
+                  color:activo?n.c:"#6b8aad",
                   fontFamily:"inherit",fontSize:11,fontWeight:activo?600:400,cursor:"pointer",
                   borderLeft:activo?`2px solid ${n.c}`:"2px solid transparent",
                   transition:"all .15s",
@@ -5563,7 +5566,7 @@ function AppInterna({ usuario }) {
         ))}
 
         {/* Footer sidebar */}
-        <div style={{marginTop:"auto",padding:"12px 8px",borderTop:"1px solid rgba(255,255,255,0.05)"}}>
+        <div style={{marginTop:"auto",padding:"12px 8px",borderTop:"1px solid rgba(99,160,255,0.08)"}}>
           <button onClick={async()=>{
             setRefreshing(true);
             const {data:opsData}=await SB.from("operaciones").select("*").order("hora",{ascending:true});
@@ -5571,18 +5574,18 @@ function AppInterna({ usuario }) {
             setUltimoRefresh(new Date());
             setRefreshing(false);
             notify("Operaciones actualizadas");
-          }} style={{display:"block",width:"100%",padding:"7px 10px",borderRadius:7,background:"transparent",border:"1px solid rgba(255,255,255,0.06)",color:refreshing?"#4ade80":"#374151",fontFamily:"inherit",fontSize:11,cursor:"pointer",marginBottom:6,textAlign:"left"}}>
+          }} style={{display:"block",width:"100%",padding:"7px 10px",borderRadius:7,background:"transparent",border:"1px solid rgba(99,160,255,0.12)",color:refreshing?"#4ade80":"#6b8aad",fontFamily:"inherit",fontSize:11,cursor:"pointer",marginBottom:6,textAlign:"left"}}>
             {refreshing?"↻ Actualizando…":"↻ Actualizar"}
           </button>
-          <div style={{fontSize:10,color:"#2d3748",padding:"0 10px 4px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{usuario?.email?.split("@")[0]}</div>
-          <button onClick={async()=>{ await SB.auth.signOut(); }} style={{display:"block",width:"100%",padding:"7px 10px",borderRadius:7,background:"transparent",border:"none",color:"#374151",fontFamily:"inherit",fontSize:11,cursor:"pointer",textAlign:"left"}}>
+          <div style={{fontSize:10,color:"#3a5070",padding:"0 10px 4px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{usuario?.email?.split("@")[0]}</div>
+          <button onClick={async()=>{ await SB.auth.signOut(); }} style={{display:"block",width:"100%",padding:"7px 10px",borderRadius:7,background:"transparent",border:"none",color:"#6b8aad",fontFamily:"inherit",fontSize:11,cursor:"pointer",textAlign:"left"}}>
             Cerrar sesión
           </button>
         </div>
       </nav>
 
       {/* ── TOPBAR MOBILE ─────────────────────────────────────────────── */}
-      <div className="topbar-mobile" style={{display:"none",position:"fixed",top:0,left:0,right:0,height:52,background:"#07090f",borderBottom:"1px solid rgba(255,255,255,0.06)",zIndex:100,padding:"0 16px",alignItems:"center",gap:10}}>
+      <div className="topbar-mobile" style={{display:"none",position:"fixed",top:0,left:0,right:0,height:52,background:"#090f1a",borderBottom:"1px solid rgba(99,160,255,0.1)",zIndex:100,padding:"0 16px",alignItems:"center",gap:10}}>
         <div style={{width:28,height:28,borderRadius:8,background:"linear-gradient(135deg,#6366f1,#34d399)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:"#fff",fontFamily:"'JetBrains Mono',monospace"}}>S</div>
         <span style={{fontSize:12,fontWeight:600,color:navAllItems.find(n=>n.id===pant)?.c||"#e2e8f0",flex:1}}>
           {navAllItems.find(n=>n.id===pant)?.label}
