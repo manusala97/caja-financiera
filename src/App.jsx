@@ -4053,6 +4053,7 @@ function AppInterna({ usuario }) {
   const [nuevaInv, setNuevaInv] = useState({clienteId:"",clienteBuscar:"",monto:"",tasa:"8",bloqueoDias:"30",nota:""});
   const [exportCC, setExportCC] = useState({desde:"",hasta:"",mostrando:false}); // "todas" | "ops" | "ajustes"
   const [editMovV, setEditMovV] = useState({monto:"",nota:"",tipo:"",moneda:"ARS"});
+  const [colsVisPosicion, setColsVisPosicion] = useState(()=>Object.fromEntries((["USD","ARS","BRL","GBP","EUR","USDT"]).map(id=>([id,["USD","ARS"].includes(id)]))));
   const SOCIOS_FIJOS=["Manuel Sala","Gonzalo Spadafora","Matias Speranza","STS"];
 
 
@@ -7584,11 +7585,8 @@ function AppInterna({ usuario }) {
           }
 
           // ── columnas visibles (toggle) ──────────────────────────────────────
-          const [colsVis, setColsVis] = React.useState(()=>
-            Object.fromEntries(MONEDAS.map(m=>[m.id, ["USD","ARS"].includes(m.id)]))
-          );
-          const toggleCol = id => setColsVis(p=>({...p,[id]:!p[id]}));
-          const MONEDAS_VIS = MONEDAS.filter(m=>colsVis[m.id]);
+          const toggleCol = id => setColsVisPosicion(p=>({...p,[id]:!p[id]}));
+          const MONEDAS_VIS = MONEDAS.filter(m=>colsVisPosicion[m.id]);
 
           // ── cálculos para stat-tiles ─────────────────────────────────────────
           const difPendPos = diferidos.filter(d=>!d.cobrado);
@@ -7649,7 +7647,7 @@ function AppInterna({ usuario }) {
                 <span style={{fontSize:9,color:"#3a5070",letterSpacing:1.5,textTransform:"uppercase",marginRight:4}}>Columnas</span>
                 {MONEDAS.map(m=>(
                   <button key={m.id} onClick={()=>toggleCol(m.id)}
-                    style={{padding:"4px 10px",borderRadius:20,border:"1px solid",borderColor:colsVis[m.id]?m.color+"77":"rgba(99,160,255,0.1)",background:colsVis[m.id]?"rgba("+hexToRgb(m.color)+",0.1)":"transparent",color:colsVis[m.id]?m.color:"#3a5070",fontSize:10,fontWeight:600,cursor:"pointer",fontFamily:"inherit",transition:"all .15s"}}>
+                    style={{padding:"4px 10px",borderRadius:20,border:"1px solid",borderColor:colsVisPosicion[m.id]?m.color+"77":"rgba(99,160,255,0.1)",background:colsVisPosicion[m.id]?"rgba("+hexToRgb(m.color)+",0.1)":"transparent",color:colsVisPosicion[m.id]?m.color:"#3a5070",fontSize:10,fontWeight:600,cursor:"pointer",fontFamily:"inherit",transition:"all .15s"}}>
                     {m.id}
                   </button>
                 ))}
