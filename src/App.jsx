@@ -4057,6 +4057,7 @@ function AppInterna({ usuario }) {
   const [sortPosicion, setSortPosicion] = useState({col:null,dir:1}); // col: moneda id | null=manual, dir: -1=desc 1=asc
   const [umbralPosicion, setUmbralPosicion] = useState(10); // ocultar si todos los saldos absolutos < umbral
   const [varPctFX, setVarPctFX] = useState(0); // slider simulador Exposición FX
+  const [cotizBaseFXStr, setCotizBaseFXStr] = useState(""); // cotización base editable en FX (string para input)
   const SOCIOS_FIJOS=["Manuel Sala","Gonzalo Spadafora","Matias Speranza","STS"];
 
 
@@ -9425,7 +9426,10 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 
         {pant==="fx"&&(()=>{
           // ── datos base ────────────────────────────────────────────────────
-          const cotizBase = parse(ultimoCierre?.cotiz_blue?.venta) || parse(ultimoCierre?.cotiz_blue?.compra) || parse(ultimoCierre?.cotizaciones?.ARS) || 1;
+          const cotizCierre = parse(ultimoCierre?.cotiz_blue?.venta) || parse(ultimoCierre?.cotiz_blue?.compra) || parse(ultimoCierre?.cotizaciones?.ARS) || 1665;
+          // cotizBase: valor del input editable (si está vacío o es 0, usa el del cierre)
+          const cotizBaseInput = parse(cotizBaseFXStr);
+          const cotizBase = cotizBaseInput > 0 ? cotizBaseInput : cotizCierre;
           const varPct = varPctFX;
           const setVarPct = setVarPctFX;
           const cotizSim = cotizBase * (1 + varPct/100);
@@ -9473,9 +9477,36 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           return (
             <div>
               {/* Header */}
-              <div style={{marginBottom:20}}>
-                <div style={{fontSize:10,letterSpacing:3,color:"#38bdf8",marginBottom:3}}>EXPOSICIÓN FX</div>
-                <div style={{fontSize:12,color:"#6b8aad"}}>Análisis de riesgo cambiario · cotización base ${fmt(cotizBase)}</div>
+              <div style={{marginBottom:20,display:"flex",alignItems:"flex-start",justifyContent:"space-between",flexWrap:"wrap",gap:12}}>
+                <div>
+                  <div style={{fontSize:10,letterSpacing:3,color:"#38bdf8",marginBottom:3}}>EXPOSICIÓN FX</div>
+                  <div style={{fontSize:12,color:"#6b8aad"}}>Análisis de riesgo cambiario</div>
+                </div>
+                <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  <span style={{fontSize:11,color:"#6b8aad"}}>Cotización base</span>
+                  <div style={{position:"relative",display:"flex",alignItems:"center"}}>
+                    <span style={{position:"absolute",left:8,fontSize:12,color:"#60a5fa",fontWeight:700,pointerEvents:"none"}}>$</span>
+                    <input
+                      type="number"
+                      value={cotizBaseFXStr}
+                      onChange={e=>setCotizBaseFXStr(e.target.value)}
+                      placeholder={String(Math.round(cotizCierre))}
+                      style={{
+                        width:90,paddingLeft:18,paddingRight:6,paddingTop:5,paddingBottom:5,
+                        background:"#0c1220",border:"1px solid rgba(99,160,255,0.25)",borderRadius:6,
+                        color:"#e8edf5",fontSize:13,fontWeight:700,fontFamily:"'JetBrains Mono','Fira Mono',monospace",
+                        textAlign:"right",outline:"none"
+                      }}
+                      onFocus={e=>{e.target.style.borderColor="rgba(99,160,255,0.6)";}}
+                      onBlur={e=>{e.target.style.borderColor="rgba(99,160,255,0.25)";}}
+                    />
+                  </div>
+                  {cotizBaseInput>0&&cotizCierre>0&&(
+                    <button onClick={()=>setCotizBaseFXStr("")}
+                      style={{fontSize:10,color:"#6b8aad",background:"none",border:"none",cursor:"pointer",padding:"2px 4px",borderRadius:4}}
+                      title="Volver al valor del cierre">↺</button>
+                  )}
+                </div>
               </div>
 
               {/* Semáforo */}
