@@ -2357,7 +2357,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
     const noRealizadaUSD = blueActual > 0 ? (blueActual - estado.USD.cpp) * estado.USD.stock : null;
     const noRealizadaUSDT = blueActual > 0 ? (1 - estado.USDT.cpp) * estado.USDT.stock : null; // vs 1 USD
 
-    const tenencia = calcularTenencia(cierres, movsCC, diferidos);
+    const tenencia = calcularTenencia(cierres, movsCC, diferidos, fechaDesde, fechaHasta);
 
     return {
       // Compatibilidad con código existente
@@ -2488,9 +2488,10 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       },
     };
   }
-  function calcularTenencia(cierres, movsCC, diferidos) {
-    const FECHA_CORTE_T = "2026-04-14";
-    const cierresFiltrados = cierres.filter(c => c.fecha >= FECHA_CORTE_T);
+  function calcularTenencia(cierres, movsCC, diferidos, fechaDesde, fechaHasta) {
+    const FECHA_CORTE_T = fechaDesde || "2026-04-14";
+    const FECHA_HASTA_T = fechaHasta || "9999-12-31";
+    const cierresFiltrados = cierres.filter(c => c.fecha >= FECHA_CORTE_T && c.fecha <= FECHA_HASTA_T);
     if (cierresFiltrados.length < 2) return null;
     cierres = cierresFiltrados;
 
@@ -2746,7 +2747,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
 
       {/* ── TABS ── */}
       <div style={{display:"flex",gap:0,marginBottom:20,borderBottom:"1px solid #1f2937"}}>
-        {[{id:"spread",l:"📈 Spread C/V"},{id:"transferencias",l:"💸 Transferencias"},{id:"cheques",l:"📋 Cheques"}].map(t=>(
+        {[{id:"spread",l:"📈 Spread C/V"},{id:"transferencias",l:"💸 Transferencias"},{id:"cheques",l:"📋 Cheques"},{id:"pnlfx",l:"🌍 P&L FX"}].map(t=>(
           <button key={t.id} onClick={()=>setTabAnalisis(t.id)}
             style={{padding:"10px 24px",border:"none",borderBottom:"2px solid "+(tabAnalisis===t.id?"#f59e0b":"transparent"),
               background:"transparent",color:tabAnalisis===t.id?"#f59e0b":"#4b5563",
@@ -3092,6 +3093,140 @@ function PantallaAnalisis({rolUsuario="operador"}) {
                 </div>
               </div>
             )}
+          </div>
+        );
+      })()}
+
+      {/* ── TAB P&L FX ── */}
+      {tabAnalisis==="pnlfx"&&(()=>{
+        const t = resultado?.tenencia;
+        if (!t) return <div style={{color:"#64748b",padding:40,textAlign:"center"}}>Necesitás al menos 2 cierres en el período para calcular el P&L FX.</div>;
+
+        const fmtU = v => (v>=0?"+":"")+Number(v).toLocaleString("es-AR",{minimumFractionDigits:0,maximumFractionDigits:0});
+        const colU = v => v>=0?"#34d399":"#f87171";
+
+        // Totales del período
+        const totalFX = t.ganUSD + t.ganUSDCC + t.ganARSCaja + t.ganARSCC;
+        // P&L operativo = CPP spread ganancia realizada + cheques + transferencias (aproximamos desde resultado)
+        const ganSpread = resultado.gananciaRealizada || 0;
+        const ganCheques = t.ganCheques || 0;
+        const ganTransf = resultado.transferenciaComisiones?.totalARS
+          ? (resultado.transferenciaComisiones.totalARS / (resultado.blueActual||1))
+          : 0;
+
+        // Resumen por mes usando detalleDias
+        const porMes = {};
+        (t.detalleDias||[]).forEach(d=>{
+          const mes = d.fecha.slice(0,7);
+          if(!porMes[mes]) porMes[mes] = {mes, varBlueTotal:0, ganUSDFisico:0, ganARSFisico:0, ganUSDCC:0, ganARSCC:0, total:0, dias:0, blueInicio:d.blue1, blueFin:d.blue2};
+          const pm = porMes[mes];
+          pm.ganUSDFisico += d.ganUSDFisico;
+          pm.ganARSFisico += d.ganARSFisico;
+          pm.ganUSDCC     += d.ganUSDCC;
+          pm.ganARSCC     += d.ganARSCC;
+          pm.total        += d.totalDia;
+          pm.varBlueTotal  = d.blue2 - pm.blueInicio;
+          pm.blueFin       = d.blue2;
+          pm.dias++;
+        });
+        const meses = Object.values(porMes).sort((a,b)=>a.mes.localeCompare(b.mes));
+
+        return (
+          <div style={{marginTop:8}}>
+            <div style={{fontSize:10,letterSpacing:3,color:"#38bdf8",marginBottom:16,fontWeight:700}}>🌍 IMPACTO DE VARIACIÓN CAMBIARIA</div>
+
+            {/* Cards resumen */}
+            <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:20}}>
+              {[
+                {label:"USD físico en caja", val:t.ganUSD, desc:"Por tener USD cuando el blue sube", color:"#f59e0b"},
+                {label:"USD en CCs clientes", val:t.ganUSDCC, desc:"Deudas en USD que se revalorizan", color:"#60a5fa"},
+                {label:"ARS físico en caja", val:t.ganARSCaja, desc:"Pesos que pierden valor en USD", color:"#f87171"},
+                {label:"ARS en CCs clientes", val:t.ganARSCC, desc:"Deudas en ARS vs dólar que sube", color:"#fb923c"},
+              ].map(({label,val,desc,color})=>(
+                <div key={label} style={{flex:"1 1 180px",background:"#0c1220",border:"1px solid "+color+"33",borderRadius:10,padding:"12px 14px"}}>
+                  <div style={{fontSize:9,color,letterSpacing:1,fontWeight:700,marginBottom:4}}>{label.toUpperCase()}</div>
+                  <div style={{fontSize:20,fontWeight:800,color:colU(val),fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                    {fmtU(val)} <span style={{fontSize:11,fontWeight:400}}>USD</span>
+                  </div>
+                  <div style={{fontSize:10,color:"#4b5563",marginTop:4}}>{desc}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Total FX vs operativo */}
+            <div style={{background:"#0c1220",border:"1px solid rgba(99,160,255,0.15)",borderRadius:12,padding:"16px 18px",marginBottom:20}}>
+              <div style={{fontSize:9,letterSpacing:2,color:"#6b8aad",marginBottom:12,fontWeight:700}}>DESGLOSE RESULTADO DEL PERÍODO</div>
+              <div style={{display:"flex",gap:16,flexWrap:"wrap",alignItems:"flex-start"}}>
+                <div style={{flex:"1 1 160px"}}>
+                  <div style={{fontSize:10,color:"#60a5fa",marginBottom:3}}>P&L por variación FX</div>
+                  <div style={{fontSize:22,fontWeight:800,color:colU(totalFX),fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmtU(totalFX)} <span style={{fontSize:12,fontWeight:400}}>USD</span></div>
+                  <div style={{fontSize:10,color:"#3a5070",marginTop:3}}>Efecto del movimiento del dólar sobre tus stocks</div>
+                </div>
+                <div style={{flex:"1 1 160px"}}>
+                  <div style={{fontSize:10,color:"#34d399",marginBottom:3}}>P&L Operativo (spread)</div>
+                  <div style={{fontSize:22,fontWeight:800,color:colU(ganSpread),fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmtU(Math.round(ganSpread))} <span style={{fontSize:12,fontWeight:400}}>USD</span></div>
+                  <div style={{fontSize:10,color:"#3a5070",marginTop:3}}>Ganancia por compra/venta de divisas</div>
+                </div>
+                <div style={{flex:"1 1 160px",background:"rgba(99,160,255,0.04)",borderRadius:8,padding:"10px 12px"}}>
+                  <div style={{fontSize:10,color:"#a8c0d6",marginBottom:3}}>Resultado neto estimado</div>
+                  <div style={{fontSize:22,fontWeight:800,color:colU(totalFX+ganSpread),fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmtU(Math.round(totalFX+ganSpread))} <span style={{fontSize:12,fontWeight:400}}>USD</span></div>
+                  <div style={{fontSize:10,color:"#3a5070",marginTop:3}}>FX + Spread · sin gastos ni cheques</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Tabla por mes */}
+            {meses.length>0&&(
+              <div style={{background:"#0c1220",border:"1px solid rgba(99,160,255,0.1)",borderRadius:12,overflow:"hidden",marginBottom:20}}>
+                <div style={{padding:"12px 16px",borderBottom:"1px solid rgba(99,160,255,0.08)"}}>
+                  <div style={{fontSize:9,letterSpacing:2,color:"#6b8aad",fontWeight:700}}>DETALLE POR MES</div>
+                </div>
+                <div style={{overflowX:"auto"}}>
+                  <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+                    <thead>
+                      <tr style={{background:"#090f1a"}}>
+                        {["Mes","Blue inicio","Blue fin","Var $","USD caja","ARS caja","USD CCs","ARS CCs","Total FX"].map(h=>(
+                          <th key={h} style={{padding:"8px 10px",color:"#4b5563",fontWeight:700,textAlign:"right",whiteSpace:"nowrap",fontSize:10,letterSpacing:0.5}}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {meses.map((m,i)=>{
+                        const mesLabel = new Date(m.mes+"-15").toLocaleDateString("es-AR",{month:"short",year:"2-digit"}).replace(".","/");
+                        const varBlue = m.blueFin - m.blueInicio;
+                        return (
+                          <tr key={m.mes} style={{borderBottom:"1px solid rgba(99,160,255,0.05)",background:i%2===0?"transparent":"rgba(99,160,255,0.01)"}}>
+                            <td style={{padding:"8px 10px",color:"#a8c0d6",fontWeight:700,textAlign:"right",whiteSpace:"nowrap"}}>{mesLabel}</td>
+                            <td style={{padding:"8px 10px",color:"#6b8aad",textAlign:"right",fontFamily:"monospace"}}>${fmtN(m.blueInicio)}</td>
+                            <td style={{padding:"8px 10px",color:"#6b8aad",textAlign:"right",fontFamily:"monospace"}}>${fmtN(m.blueFin)}</td>
+                            <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",fontWeight:700,color:colU(varBlue)}}>{fmtU(Math.round(varBlue))}</td>
+                            <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",color:colU(m.ganUSDFisico)}}>{fmtU(m.ganUSDFisico)}</td>
+                            <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",color:colU(m.ganARSFisico)}}>{fmtU(m.ganARSFisico)}</td>
+                            <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",color:colU(m.ganUSDCC)}}>{fmtU(m.ganUSDCC)}</td>
+                            <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",color:colU(m.ganARSCC)}}>{fmtU(m.ganARSCC)}</td>
+                            <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",fontWeight:800,color:colU(m.total)}}>{fmtU(m.total)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{background:"rgba(99,160,255,0.06)",borderTop:"1px solid rgba(99,160,255,0.15)"}}>
+                        <td colSpan={4} style={{padding:"8px 10px",color:"#a8c0d6",fontWeight:700,fontSize:10,letterSpacing:1}}>TOTAL PERÍODO</td>
+                        <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",fontWeight:700,color:colU(t.ganUSD)}}>{fmtU(t.ganUSD)}</td>
+                        <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",fontWeight:700,color:colU(t.ganARSCaja)}}>{fmtU(t.ganARSCaja)}</td>
+                        <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",fontWeight:700,color:colU(t.ganUSDCC)}}>{fmtU(t.ganUSDCC)}</td>
+                        <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",fontWeight:700,color:colU(t.ganARSCC)}}>{fmtU(t.ganARSCC)}</td>
+                        <td style={{padding:"8px 10px",textAlign:"right",fontFamily:"monospace",fontWeight:800,fontSize:13,color:colU(totalFX)}}>{fmtU(totalFX)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div style={{fontSize:10,color:"#374151",fontStyle:"italic"}}>
+              * El P&L FX se calcula sobre los saldos físicos en caja y los saldos de CCs del día anterior. No incluye gastos operativos ni cheques. El P&L operativo es la ganancia realizada del CPP en el período.
+            </div>
           </div>
         );
       })()}
