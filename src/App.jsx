@@ -4056,6 +4056,7 @@ function AppInterna({ usuario }) {
   const [colsVisPosicion, setColsVisPosicion] = useState(()=>Object.fromEntries((["USD","ARS","BRL","GBP","EUR","USDT"]).map(id=>([id,["USD","ARS"].includes(id)]))));
   const [sortPosicion, setSortPosicion] = useState({col:null,dir:1}); // col: moneda id | null=manual, dir: -1=desc 1=asc
   const [umbralPosicion, setUmbralPosicion] = useState(10); // ocultar si todos los saldos absolutos < umbral
+  const [varPctFX, setVarPctFX] = useState(0); // slider simulador Exposición FX
   const SOCIOS_FIJOS=["Manuel Sala","Gonzalo Spadafora","Matias Speranza","STS"];
 
 
@@ -5252,11 +5253,14 @@ function AppInterna({ usuario }) {
 
   // Solapas principales — siempre visibles
   const navPrimary=[
-    {id:"home",    label:"Dashboard",   c:"#38bdf8"},
-    {id:"ops",     label:"Operaciones", c:"#f59e0b"},
-    {id:"clientes",label:"Clientes"+(clientes.length?" ("+clientes.length+")":""), c:"#34d399"},
-    {id:"posicion",label:"Posición",    c:"#e879f9"},
-    {id:"cierre",  label:cajaCerrada?"🔒 Cerrado":"Cierre", c:"#94a3b8"},
+    {id:"home",       label:"Dashboard",      c:"#38bdf8",  grupo:null},
+    {id:"ops",        label:"Operaciones",    c:"#f59e0b",  grupo:null},
+    {id:"clientes",   label:"Clientes"+(clientes.length?" ("+clientes.length+")":""), c:"#34d399", grupo:null},
+    {id:"__sep__",    label:"",               c:"",         grupo:"sep"}, // separador visual
+    {id:"posicion",   label:"Posición",       c:"#e879f9",  grupo:"Patrimonio"},
+    {id:"analisis",   label:"Análisis CPP",   c:"#f59e0b",  grupo:"Patrimonio"},
+    {id:"fx",         label:"Exposición FX",  c:"#38bdf8",  grupo:"Patrimonio"},
+    {id:"cierre",     label:cajaCerrada?"🔒 Cerrado":"Cierre", c:"#94a3b8", grupo:"Patrimonio"},
   ].filter(p=>rolUsuario==="admin"||p.id!=="cierre");
 
   // Grupos del menú "Más"
@@ -5269,7 +5273,6 @@ function AppInterna({ usuario }) {
       {id:"recaudadora",  label:"Recaudadora",    c:"#e879f9"},
     ]},
     { label:"Financiero", items:[
-      {id:"analisis",     label:"Análisis CPP",   c:"#f59e0b"},
       {id:"pnl",          label:"P&L",            c:"#f472b6"},
       {id:"inversiones",  label:"Inversiones",    c:"#2dd4bf"},
       {id:"evolucion",    label:"Evolución USD",  c:"#4ade80"},
@@ -5527,7 +5530,16 @@ function AppInterna({ usuario }) {
 
         {/* Items principales */}
         <div style={{padding:"4px 8px"}}>
-          {navPrimary.map(n=>{
+          {navPrimary.map((n,ni)=>{
+            if(n.grupo==="sep") {
+              // separador + label de grupo "Patrimonio"
+              const labelGrupo = navPrimary[ni+1]?.grupo;
+              return (
+                <div key="sep-patrimonio" style={{margin:"8px 10px 4px",paddingTop:8,borderTop:"1px solid rgba(99,160,255,0.08)"}}>
+                  {labelGrupo&&<div style={{fontSize:9,letterSpacing:2,color:"#3a5070",fontWeight:700,marginBottom:4}}>{labelGrupo.toUpperCase()}</div>}
+                </div>
+              );
+            }
             const activo=pant===n.id;
             return (
               <button key={n.id} onClick={()=>setPant(n.id)} className="nav-item" style={{
@@ -5603,7 +5615,7 @@ function AppInterna({ usuario }) {
         <div className="mobile-menu" style={{position:"fixed",inset:0,top:52,background:"rgba(6,8,16,0.97)",zIndex:99,padding:16,overflowY:"auto",backdropFilter:"blur(20px)"}}>
           <div style={{marginBottom:14}}>
             <div style={{fontSize:9,letterSpacing:2,color:"#374151",marginBottom:6,fontWeight:700,padding:"0 4px"}}>PRINCIPAL</div>
-            {navPrimary.map(n=>(
+            {navPrimary.filter(n=>n.grupo!=="sep").map(n=>(
               <button key={n.id} onClick={()=>{setPant(n.id);setMobileMenu(false);}} style={{
                 display:"block",width:"100%",textAlign:"left",
                 padding:"11px 14px",marginBottom:3,borderRadius:9,
@@ -9410,6 +9422,186 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
         })()}
 
         {pant==="analisis"&&<PantallaAnalisis rolUsuario={rolUsuario}/>}
+
+        {pant==="fx"&&(()=>{
+          // ── datos base ────────────────────────────────────────────────────
+          const cotizBase = parse(ultimoCierre?.cotiz_blue?.venta) || parse(ultimoCierre?.cotiz_blue?.compra) || parse(ultimoCierre?.cotizaciones?.ARS) || 1;
+          const varPct = varPctFX;
+          const setVarPct = setVarPctFX;
+          const cotizSim = cotizBase * (1 + varPct/100);
+
+          // posición neta por moneda (caja + CC clientes)
+          const difPendFX = diferidos.filter(d=>!d.cobrado);
+          const totalDifFX = difPendFX.reduce((s,d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0?s+d.nominal*(1-te/100):s+(d.mFinal||d.nominal); },0);
+
+          // Para cada moneda: valor neto en USD equiv (base y simulado)
+          const posNeta = MONEDAS.map(m=>{
+            const neto = (saldos[m.id]||0) + tots[m.id] + (m.id==="ARS"?totalDifFX:0);
+            let usdBase=0, usdSim=0;
+            if(m.id==="USD"||m.id==="USDT"){ usdBase=neto; usdSim=neto; }
+            else if(m.id==="ARS"){ usdBase=cotizBase>0?neto/cotizBase:0; usdSim=cotizSim>0?neto/cotizSim:0; }
+            else {
+              const cross = parse(ultimoCierre?.cotizaciones?.[m.id]) || 0;
+              usdBase = cross>0?neto*cross/cotizBase:0;
+              usdSim  = cross>0?neto*cross/cotizSim:0;
+            }
+            return {m, neto, usdBase, usdSim};
+          }).filter(x=>x.neto!==0||x.usdBase!==0);
+
+          const patrimonioBase = posNeta.reduce((s,x)=>s+x.usdBase,0);
+          const patrimonioSim  = posNeta.reduce((s,x)=>s+x.usdSim,0);
+          const impacto = patrimonioSim - patrimonioBase;
+          const impactoPct = patrimonioBase!==0 ? (impacto/Math.abs(patrimonioBase))*100 : 0;
+
+          // exposición ARS: cuánto del patrimonio está en ARS (en USD)
+          const expARS = posNeta.find(x=>x.m.id==="ARS");
+          const expARSusd = expARS?.usdBase||0;
+          const expARSpct = patrimonioBase!==0 ? (expARSusd/Math.abs(patrimonioBase))*100 : 0;
+
+          // semáforo
+          const riesgo = Math.abs(impactoPct)>15?"rojo":Math.abs(impactoPct)>7?"amarillo":"verde";
+          const riesgoColor = riesgo==="rojo"?"#f87171":riesgo==="amarillo"?"#f59e0b":"#34d399";
+          const riesgoLabel = riesgo==="rojo"?"⚠ Exposición alta — considerar dolarizar":riesgo==="amarillo"?"~ Exposición moderada — monitorear":"✓ Exposición controlada";
+
+          // barra: largo en USD / corto en ARS
+          const totalDolar = posNeta.filter(x=>x.m.id==="USD"||x.m.id==="USDT").reduce((s,x)=>s+x.usdBase,0);
+          const totalARS_usd = expARSusd;
+
+          return (
+            <div>
+              {/* Header */}
+              <div style={{marginBottom:20}}>
+                <div style={{fontSize:10,letterSpacing:3,color:"#38bdf8",marginBottom:3}}>EXPOSICIÓN FX</div>
+                <div style={{fontSize:12,color:"#6b8aad"}}>Análisis de riesgo cambiario · cotización base ${fmt(cotizBase)}</div>
+              </div>
+
+              {/* Semáforo */}
+              <div style={{...S.card,borderColor:riesgoColor+"44",marginBottom:16,display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}>
+                <div style={{width:14,height:14,borderRadius:"50%",background:riesgoColor,boxShadow:`0 0 12px ${riesgoColor}88`,flexShrink:0}}/>
+                <div>
+                  <div style={{fontSize:13,fontWeight:700,color:riesgoColor}}>{riesgoLabel}</div>
+                  <div style={{fontSize:11,color:"#6b8aad",marginTop:2}}>
+                    Exposición ARS: <span style={{color:"#e8edf5",fontWeight:600}}>{expARSpct.toFixed(1)}% del patrimonio</span>
+                    {varPct!==0&&<span style={{marginLeft:12}}>Impacto simulado: <span style={{color:impacto>=0?"#34d399":"#f87171",fontWeight:600}}>{impacto>=0?"+":""}{fmtUSD(impacto)} ({impactoPct.toFixed(1)}%)</span></span>}
+                  </div>
+                </div>
+              </div>
+
+              {/* Simulador */}
+              <div style={{...S.card,marginBottom:16}}>
+                <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:12}}>Simulador de escenarios</div>
+                <div style={{display:"flex",alignItems:"center",gap:16,flexWrap:"wrap",marginBottom:16}}>
+                  <div style={{flex:"1 1 200px"}}>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+                      <span style={{fontSize:11,color:"#a8c0d6"}}>Variación del dólar</span>
+                      <span style={{fontSize:14,fontWeight:700,color:varPct>0?"#f87171":varPct<0?"#34d399":"#60a5fa",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                        {varPct>0?"+":""}{varPct}%
+                      </span>
+                    </div>
+                    <input type="range" min={-50} max={100} step={5} value={varPct} onChange={e=>setVarPct(Number(e.target.value))}
+                      style={{width:"100%",accentColor:"#60a5fa",cursor:"pointer"}}/>
+                    <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
+                      <span style={{fontSize:9,color:"#3a5070"}}>-50%</span>
+                      <span style={{fontSize:9,color:"#3a5070"}}>+100%</span>
+                    </div>
+                  </div>
+                  <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                    {[-20,-10,0,10,20,50].map(v=>(
+                      <button key={v} onClick={()=>setVarPct(v)}
+                        style={{...S.btn(varPct===v,"#60a5fa"),padding:"5px 10px",fontSize:10}}>
+                        {v>0?"+":""}{v}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {/* Resultado del escenario */}
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:10}}>
+                  {[
+                    {label:"Cotización base",val:"$"+fmt(cotizBase),c:"#6b8aad"},
+                    {label:"Cotización simulada",val:"$"+fmt(cotizSim),c:"#60a5fa"},
+                    {label:"Patrimonio base",val:fmtUSD(patrimonioBase),c:"#e8edf5"},
+                    {label:"Patrimonio simulado",val:fmtUSD(patrimonioSim),c:patrimonioSim>=patrimonioBase?"#34d399":"#f87171"},
+                    {label:"Impacto",val:(impacto>=0?"+":"")+fmtUSD(impacto),c:impacto>=0?"#34d399":"#f87171"},
+                    {label:"Variación patrimonio",val:(impactoPct>=0?"+":"")+impactoPct.toFixed(2)+"%",c:impactoPct>=0?"#34d399":"#f87171"},
+                  ].map(t=>(
+                    <div key={t.label} style={{background:"rgba(99,160,255,0.03)",borderRadius:8,padding:"10px 12px",border:"1px solid rgba(99,160,255,0.06)"}}>
+                      <div style={{fontSize:9,color:"#6b8aad",letterSpacing:1,textTransform:"uppercase",marginBottom:4}}>{t.label}</div>
+                      <div style={{fontSize:15,fontWeight:700,color:t.c,fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{t.val}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Posición neta por moneda */}
+              <div style={{...S.card,marginBottom:16}}>
+                <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:12}}>Posición neta por moneda</div>
+                {/* Barra visual USD vs ARS */}
+                {(totalDolar!==0||totalARS_usd!==0)&&(()=>{
+                  const total=Math.abs(totalDolar)+Math.abs(totalARS_usd);
+                  const pctD=total>0?Math.abs(totalDolar)/total*100:50;
+                  const pctA=total>0?Math.abs(totalARS_usd)/total*100:50;
+                  return (
+                    <div style={{marginBottom:16}}>
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:"#6b8aad",marginBottom:4}}>
+                        <span>USD/USDT <span style={{color:"#34d399",fontWeight:600}}>{pctD.toFixed(0)}%</span></span>
+                        <span>ARS <span style={{color:"#f59e0b",fontWeight:600}}>{pctA.toFixed(0)}%</span></span>
+                      </div>
+                      <div style={{height:8,borderRadius:4,overflow:"hidden",background:"rgba(99,160,255,0.08)",display:"flex"}}>
+                        <div style={{width:pctD+"%",background:"linear-gradient(90deg,#34d399,#60a5fa)",transition:"width .3s"}}/>
+                        <div style={{width:pctA+"%",background:"linear-gradient(90deg,#f59e0b,#f87171)",transition:"width .3s"}}/>
+                      </div>
+                    </div>
+                  );
+                })()}
+                <div style={{overflowX:"auto"}}>
+                  <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+                    <thead>
+                      <tr style={{background:"rgba(99,160,255,0.03)"}}>
+                        {["Moneda","Posición neta","USD base","USD simulado","Δ impacto"].map(h=>(
+                          <th key={h} style={{padding:"8px 12px",textAlign:h==="Moneda"?"left":"right",fontSize:9,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,borderBottom:"1px solid rgba(99,160,255,0.08)"}}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {posNeta.map(({m,neto,usdBase,usdSim},i)=>{
+                        const delta=usdSim-usdBase;
+                        return (
+                          <tr key={m.id} style={{background:i%2===0?"transparent":"rgba(255,255,255,0.01)"}}>
+                            <td style={{padding:"9px 12px",fontWeight:600}}>
+                              <span style={{color:m.color,marginRight:6,fontSize:11}}>●</span>
+                              <span style={{color:"#e8edf5"}}>{m.id}</span>
+                            </td>
+                            <td style={{textAlign:"right",padding:"9px 12px",fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:neto>0?"#34d399":neto<0?"#f87171":"#3a5070",fontWeight:600}}>
+                              {neto!==0?(neto>0?"+":"")+m.simbolo+fmt(Math.abs(neto)):"—"}
+                            </td>
+                            <td style={{textAlign:"right",padding:"9px 12px",fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:usdBase>0?"#60a5fa":usdBase<0?"#f87171":"#3a5070",fontWeight:600}}>
+                              {usdBase!==0?fmtUSD(usdBase):"—"}
+                            </td>
+                            <td style={{textAlign:"right",padding:"9px 12px",fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:usdSim>0?"#60a5fa":usdSim<0?"#f87171":"#3a5070",fontWeight:600}}>
+                              {varPct!==0?fmtUSD(usdSim):<span style={{color:"#3a5070"}}>—</span>}
+                            </td>
+                            <td style={{textAlign:"right",padding:"9px 12px",fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:delta>0?"#34d399":delta<0?"#f87171":"#3a5070",fontWeight:600}}>
+                              {varPct!==0&&delta!==0?((delta>0?"+":"")+fmtUSD(delta)):<span style={{color:"#3a5070"}}>—</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{borderTop:"2px solid rgba(99,160,255,0.15)",background:"rgba(99,160,255,0.04)"}}>
+                        <td style={{padding:"10px 12px",fontSize:11,fontWeight:700,color:"#e8edf5"}}>TOTAL</td>
+                        <td/>
+                        <td style={{textAlign:"right",padding:"10px 12px",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontSize:14,fontWeight:700,color:patrimonioBase>0?"#60a5fa":"#f87171"}}>{fmtUSD(patrimonioBase)}</td>
+                        <td style={{textAlign:"right",padding:"10px 12px",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontSize:14,fontWeight:700,color:patrimonioSim>0?"#60a5fa":"#f87171"}}>{varPct!==0?fmtUSD(patrimonioSim):"—"}</td>
+                        <td style={{textAlign:"right",padding:"10px 12px",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontSize:14,fontWeight:700,color:impacto>=0?"#34d399":"#f87171"}}>{varPct!==0?((impacto>=0?"+":"")+fmtUSD(impacto)):"—"}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {pant==="cotizaciones"&&<PantallaCotizaciones/>}
 
