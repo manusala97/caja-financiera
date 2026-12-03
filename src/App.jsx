@@ -9430,6 +9430,9 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           const setVarPct = setVarPctFX;
           const cotizSim = cotizBase * (1 + varPct/100);
 
+          // totales CC por moneda (necesario para posición neta)
+          const tots = Object.fromEntries(MONEDAS.map(m=>[m.id, clientes.reduce((s,c)=>s+saldoCC(c)[m.id],0)]));
+
           // posición neta por moneda (caja + CC clientes)
           const difPendFX = diferidos.filter(d=>!d.cobrado);
           const totalDifFX = difPendFX.reduce((s,d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0?s+d.nominal*(1-te/100):s+(d.mFinal||d.nominal); },0);
