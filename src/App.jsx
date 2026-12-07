@@ -7935,51 +7935,67 @@ function AppInterna({ usuario }) {
                     {/* ══ Fila: Barras deuda bilateral + Distribución antigüedad ══ */}
                     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16}}>
 
-                      {/* ── Barras horizontales bilaterales ── */}
-                      {card("📊 Exposición bilateral — USD equiv","#60a5fa",
+                      {/* ── Barras horizontales bilaterales con desglose por moneda ── */}
+                      {card("📊 Exposición por cliente — saldos reales","#60a5fa",
                         <div>
-                          {/* eje central */}
-                          <div style={{display:"flex",justifyContent:"space-between",fontSize:8,color:"#3a5070",marginBottom:6,letterSpacing:0.5}}>
-                            <span>← DEBEN A STS</span><span>NOS FINANCIAN →</span>
-                          </div>
-                          {/* top deudores */}
-                          {deudores.slice(0,TOP).map(({c,totalUSD,diasAntig})=>{
-                            const pct = Math.abs(totalUSD)/maxAbsBar*48; // max 48% de ancho
-                            const col = c.moroso?"#f87171":"#fc8585";
-                            return (
-                              <div key={c.id} style={{display:"flex",alignItems:"center",gap:6,marginBottom:5}}>
-                                <div style={{width:"38%",textAlign:"right",overflow:"hidden"}}>
-                                  <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:4}}>
-                                    <span style={{fontSize:9,color:"#6b8aad",letterSpacing:-0.2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:100}}>{c.nombre} {c.apellido}</span>
-                                    {c.moroso&&<span style={{fontSize:8,color:"#f87171"}}>⚠</span>}
+                          {/* helper: chips de saldo por moneda */}
+                          {(()=>{
+                            const fmtSaldo = (v,m) => {
+                              if(!v||Math.abs(v)<0.01) return null;
+                              const prefix = v>0?"+":"";
+                              if(m.id==="ARS") return prefix+"$"+fmt(v);
+                              if(m.id==="BRL") return prefix+"R$"+fmt(v);
+                              if(m.id==="GBP") return prefix+"£"+fmt(v);
+                              return prefix+m.simbolo+fmtUSD(v);
+                            };
+                            const chipsSaldo = (saldosC, esDeudor) =>
+                              MONEDAS.map(m=>{
+                                const v = saldosC[m.id]||0;
+                                const txt = fmtSaldo(v,m);
+                                if(!txt) return null;
+                                // si es deudor esperamos negativos, si acreedor positivos
+                                const color = esDeudor?(v<0?"#f87171":"#f59e0b"):(v>0?"#34d399":"#f59e0b");
+                                return <span key={m.id} style={{fontSize:8,color,background:color+"18",padding:"1px 5px",borderRadius:4,fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700,whiteSpace:"nowrap"}}>{m.id} {txt}</span>;
+                              }).filter(Boolean);
+
+                            const renderFila = ({c,totalUSD,saldosC}, esDeudor) => {
+                              const pct = Math.abs(totalUSD)/maxAbsBar*100;
+                              const barCol = esDeudor?(c.moroso?"#f87171":"#fc8585"):"#34d399";
+                              return (
+                                <div key={c.id} style={{marginBottom:10,paddingBottom:10,borderBottom:"1px solid rgba(99,160,255,0.05)"}}>
+                                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+                                    <span style={{fontSize:11,color:c.moroso?"#f87171":"#a8c0d6",fontWeight:c.moroso?700:500}}>
+                                      {c.moroso?"⚠ ":""}{c.nombre} {c.apellido}
+                                    </span>
+                                    <span style={{fontSize:9,color:"#6b8aad"}}>{fmtUSD(totalUSD)} USD eq.</span>
                                   </div>
-                                  <div style={{fontSize:9,color:col,fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700}}>{fmtUSD(totalUSD)}</div>
+                                  {/* barra de tamaño */}
+                                  <div style={{height:4,background:"rgba(255,255,255,0.04)",borderRadius:2,marginBottom:6}}>
+                                    <div style={{width:pct+"%",height:4,background:barCol+"99",borderRadius:2,transition:"width .4s",minWidth:4}}/>
+                                  </div>
+                                  {/* chips por moneda */}
+                                  <div style={{display:"flex",flexWrap:"wrap",gap:4}}>
+                                    {chipsSaldo(saldosC, esDeudor)}
+                                  </div>
                                 </div>
-                                <div style={{flex:1,display:"flex",justifyContent:"flex-start",alignItems:"center",gap:0}}>
-                                  <div style={{width:pct+"%",height:14,background:col+"cc",borderRadius:"0 3px 3px 0",minWidth:3,transition:"width .4s"}}/>
-                                </div>
-                              </div>
-                            );
-                          })}
-                          {deudores.length===0&&<div style={{color:"#4b5563",fontSize:12,textAlign:"center",padding:"20px 0"}}>Sin deudores</div>}
-                          {/* separador */}
-                          <div style={{borderTop:"1px solid rgba(99,160,255,0.08)",margin:"10px 0"}}/>
-                          {/* top acreedores */}
-                          {acreedores.slice(0,TOP).map(({c,totalUSD,diasAntig})=>{
-                            const pct = totalUSD/maxAbsBar*48;
+                              );
+                            };
+
                             return (
-                              <div key={c.id} style={{display:"flex",alignItems:"center",gap:6,marginBottom:5}}>
-                                <div style={{width:"38%",textAlign:"right"}}>
-                                  <div style={{fontSize:9,color:"#6b8aad",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:100,marginLeft:"auto"}}>{c.nombre} {c.apellido}</div>
-                                  <div style={{fontSize:9,color:"#34d399",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700}}>+{fmtUSD(totalUSD)}</div>
-                                </div>
-                                <div style={{flex:1,display:"flex",justifyContent:"flex-start"}}>
-                                  <div style={{width:pct+"%",height:14,background:"#34d399aa",borderRadius:"0 3px 3px 0",minWidth:3,transition:"width .4s"}}/>
-                                </div>
+                              <div>
+                                {deudores.length>0&&<>
+                                  <div style={{fontSize:8,letterSpacing:1,color:"#f87171",textTransform:"uppercase",fontWeight:700,marginBottom:8}}>← Deben a STS</div>
+                                  {deudores.slice(0,TOP).map(x=>renderFila(x,true))}
+                                </>}
+                                {deudores.length===0&&<div style={{color:"#4b5563",fontSize:12,textAlign:"center",padding:"12px 0"}}>Sin deudores</div>}
+                                {acreedores.length>0&&<>
+                                  <div style={{fontSize:8,letterSpacing:1,color:"#34d399",textTransform:"uppercase",fontWeight:700,margin:"12px 0 8px"}}>Nos financian →</div>
+                                  {acreedores.slice(0,TOP).map(x=>renderFila(x,false))}
+                                </>}
+                                {acreedores.length===0&&<div style={{color:"#4b5563",fontSize:12,textAlign:"center",padding:"12px 0"}}>Sin acreedores</div>}
                               </div>
                             );
-                          })}
-                          {acreedores.length===0&&<div style={{color:"#4b5563",fontSize:12,textAlign:"center",padding:"12px 0"}}>Sin acreedores</div>}
+                          })()}
                         </div>
                       )}
 
@@ -8073,20 +8089,24 @@ function AppInterna({ usuario }) {
                       })()
                     )}
 
-                    {/* ══ Tabla resumen con antigüedad — colapsada, solo si hay datos ══ */}
-                    {card("🔍 Detalle por cliente","#60a5fa",
+                    {/* ══ Tabla detalle con monedas reales ══ */}
+                    {card("🔍 Detalle por cliente — saldos reales por moneda","#60a5fa",
                       <div style={{overflowX:"auto"}}>
                         <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,fontFamily:"inherit"}}>
                           <thead>
                             <tr style={{borderBottom:"1px solid rgba(99,160,255,0.1)"}}>
-                              {["Cliente","Socio","Saldo USD","Desde","Estado"].map(h=>(
-                                <th key={h} style={{textAlign:h==="Saldo USD"?"right":"left",padding:"5px 8px",fontSize:8,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,whiteSpace:"nowrap"}}>{h}</th>
+                              <th style={{padding:"5px 8px",fontSize:8,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,textAlign:"left",whiteSpace:"nowrap"}}>Cliente</th>
+                              <th style={{padding:"5px 8px",fontSize:8,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,textAlign:"left",whiteSpace:"nowrap"}}>Socio</th>
+                              {MONEDAS.map(m=>(
+                                <th key={m.id} style={{padding:"5px 8px",fontSize:8,letterSpacing:1,color:m.color,textTransform:"uppercase",fontWeight:700,textAlign:"right",whiteSpace:"nowrap"}}>{m.id}</th>
                               ))}
+                              <th style={{padding:"5px 8px",fontSize:8,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,textAlign:"left",whiteSpace:"nowrap"}}>Desde</th>
+                              <th style={{padding:"5px 8px",fontSize:8,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,textAlign:"left",whiteSpace:"nowrap"}}>Estado</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {[...metClientes].sort((a,b)=>a.totalUSD-b.totalUSD).map(({c,totalUSD,diasAntig,primerMov})=>{
-                              const col=SOCIOS_COL[c.socio||"Manuel Sala"]||"#6b8aad";
+                            {[...metClientes].sort((a,b)=>a.totalUSD-b.totalUSD).map(({c,totalUSD,diasAntig,primerMov,saldosC})=>{
+                              const socioCol=SOCIOS_COL[c.socio||"Manuel Sala"]||"#6b8aad";
                               const isD=totalUSD<0;
                               const dias=diasAntig;
                               const badgeCol=dias===null?"#4b5563":dias>90?"#f87171":dias>30?"#f59e0b":dias>7?"#60a5fa":"#34d399";
@@ -8097,11 +8117,18 @@ function AppInterna({ usuario }) {
                                     {c.moroso?"⚠ ":""}{c.nombre} {c.apellido}
                                   </td>
                                   <td style={{padding:"6px 8px"}}>
-                                    <span style={{fontSize:8,color:col,fontWeight:600,whiteSpace:"nowrap"}}>{c.socio||"Manuel Sala"}</span>
+                                    <span style={{fontSize:8,color:socioCol,fontWeight:600,whiteSpace:"nowrap"}}>{c.socio||"Manuel Sala"}</span>
                                   </td>
-                                  <td style={{padding:"6px 8px",textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700,color:isD?"#f87171":"#34d399",whiteSpace:"nowrap"}}>
-                                    {isD?"":"+"}{ fmtUSD(totalUSD)}
-                                  </td>
+                                  {MONEDAS.map(m=>{
+                                    const v=saldosC[m.id]||0;
+                                    if(!v||Math.abs(v)<0.01) return <td key={m.id} style={{padding:"6px 8px",textAlign:"right",color:"#2a3a4a",fontSize:9}}>—</td>;
+                                    const colV=v<0?"#f87171":"#34d399";
+                                    const txt = m.id==="ARS"?(v<0?"-$":"+$")+fmt(Math.abs(v))
+                                      : m.id==="BRL"?(v<0?"-R$":"+R$")+fmt(Math.abs(v))
+                                      : m.id==="GBP"?(v<0?"-£":"+£")+fmt(Math.abs(v))
+                                      : (v<0?"-":"+")+"$"+fmtUSD(Math.abs(v));
+                                    return <td key={m.id} style={{padding:"6px 8px",textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700,color:colV,fontSize:10,whiteSpace:"nowrap"}}>{txt}</td>;
+                                  })}
                                   <td style={{padding:"6px 8px",color:"#6b8aad",fontSize:10,whiteSpace:"nowrap"}}>{primerMov||"—"}</td>
                                   <td style={{padding:"6px 8px"}}>
                                     <span style={{fontSize:8,color:badgeCol,background:badgeCol+"18",padding:"2px 7px",borderRadius:10,fontWeight:600,whiteSpace:"nowrap"}}>{badgeTxt} · {dias===null?"—":dias+"d"}</span>
