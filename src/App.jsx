@@ -4191,6 +4191,7 @@ function AppInterna({ usuario }) {
   const [colsVisPosicion, setColsVisPosicion] = useState(()=>Object.fromEntries((["USD","ARS","BRL","GBP","EUR","USDT"]).map(id=>([id,["USD","ARS"].includes(id)]))));
   const [sortPosicion, setSortPosicion] = useState({col:null,dir:1}); // col: moneda id | null=manual, dir: -1=desc 1=asc
   const [umbralPosicion, setUmbralPosicion] = useState(10); // ocultar si todos los saldos absolutos < umbral
+  const [tabPosicion, setTabPosicion] = useState("tabla"); // tabla | metricas
   const [varPctFX, setVarPctFX] = useState(0); // slider simulador Exposición FX
   const [cotizBaseFXStr, setCotizBaseFXStr] = useState(""); // cotización base editable en FX (string para input)
   const [cotizCruzFX, setCotizCruzFX] = useState({EUR:"",BRL:"",GBP:"",USDT:""}); // cruces editables en FX
@@ -7784,7 +7785,7 @@ function AppInterna({ usuario }) {
           return (
             <div>
               {/* ── Header ──────────────────────────────────────────────────── */}
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20,flexWrap:"wrap",gap:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16,flexWrap:"wrap",gap:12}}>
                 <div>
                   <div style={{fontSize:10,letterSpacing:3,color:"#60a5fa",marginBottom:3}}>POSICIÓN CONSOLIDADA</div>
                   <div style={{fontSize:12,color:"#6b8aad"}}>Snapshot gerencial · {fechaLarga}</div>
@@ -7800,7 +7801,17 @@ function AppInterna({ usuario }) {
                 </div>
               </div>
 
-              {/* ── Stat tiles ──────────────────────────────────────────────── */}
+              {/* ── Tabs ────────────────────────────────────────────────────── */}
+              <div style={{display:"flex",gap:4,marginBottom:20,borderBottom:"1px solid rgba(99,160,255,0.1)",paddingBottom:0}}>
+                {[{id:"tabla",l:"📋 Posición"},{id:"metricas",l:"📊 Métricas"}].map(t=>(
+                  <button key={t.id} onClick={()=>setTabPosicion(t.id)}
+                    style={{padding:"8px 18px",borderRadius:"8px 8px 0 0",border:"none",background:tabPosicion===t.id?"rgba(99,160,255,0.12)":"transparent",color:tabPosicion===t.id?"#60a5fa":"#6b8aad",fontSize:12,fontWeight:tabPosicion===t.id?700:400,cursor:"pointer",fontFamily:"inherit",borderBottom:tabPosicion===t.id?"2px solid #60a5fa":"2px solid transparent",transition:"all .15s"}}>
+                    {t.l}
+                  </button>
+                ))}
+              </div>
+
+              {/* ── Stat tiles (siempre visibles) ───────────────────────────── */}
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:12,marginBottom:20}}>
                 {statTiles.map(t=>(
                   <div key={t.label} style={{...S.card,borderColor:t.color+"33",position:"relative",overflow:"hidden"}}>
@@ -7811,6 +7822,177 @@ function AppInterna({ usuario }) {
                   </div>
                 ))}
               </div>
+
+              {/* ══════════════════════════════════════════════════════════════
+                  TAB: MÉTRICAS
+              ══════════════════════════════════════════════════════════════ */}
+              {tabPosicion==="metricas"&&(()=>{
+                const hoyMs = new Date().getTime();
+                const diasDesde = fecha => Math.floor((hoyMs - new Date(fecha).getTime())/(1000*60*60*24));
+                const cotizUSD = parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotizaciones?.ARS)||1665;
+                const toUSD = (monto, moneda) => {
+                  if(moneda==="USD"||moneda==="USDT") return monto;
+                  if(moneda==="ARS") return cotizUSD>0?monto/cotizUSD:0;
+                  const cross=parse(ultimoCierre?.cotizaciones?.[moneda])||0;
+                  return cross>0?monto*cross:0;
+                };
+
+                // Para cada cliente: saldo total en USD equiv, antigüedad (fecha primer mov que generó saldo)
+                const metClientes = clientes
+                  .filter(c=>!inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id)))
+                  .map(c=>{
+                    const movsCli = movsCC.filter(m=>Number(m.cliente_id)===Number(c.id));
+                    const saldos = saldoCC(c);
+                    const totalUSD = MONEDAS.reduce((s,m)=>s+toUSD(saldos[m.id]||0,m.id),0);
+                    // fecha del primer movimiento con saldo en la dirección actual
+                    const primerMov = movsCli.length>0 ? movsCli.reduce((min,m)=>m.fecha<min?m.fecha:min, movsCli[0].fecha) : null;
+                    const diasAntig = primerMov ? diasDesde(primerMov) : null;
+                    return { c, totalUSD, primerMov, diasAntig, saldos };
+                  })
+                  .filter(x=>x.totalUSD!==0);
+
+                const deudores = [...metClientes].filter(x=>x.totalUSD<0).sort((a,b)=>a.totalUSD-b.totalUSD);
+                const acreedores = [...metClientes].filter(x=>x.totalUSD>0).sort((a,b)=>b.totalUSD-a.totalUSD);
+
+                // Por socio
+                const SOCIOS_COL = {"Manuel Sala":"#4ade80","Gonzalo Spadafora":"#38bdf8","Matias Speranza":"#f59e0b","STS":"#e879f9"};
+                const porSocio = Object.entries(SOCIOS_COL).map(([socio,color])=>{
+                  const cliSocio = metClientes.filter(x=>(x.c.socio||"Manuel Sala")===socio);
+                  const deudaUSD = cliSocio.filter(x=>x.totalUSD<0).reduce((s,x)=>s+x.totalUSD,0);
+                  const creditoUSD = cliSocio.filter(x=>x.totalUSD>0).reduce((s,x)=>s+x.totalUSD,0);
+                  return {socio,color,deudaUSD,creditoUSD,cant:cliSocio.length};
+                }).filter(x=>x.deudaUSD!==0||x.creditoUSD!==0);
+
+                const antigBadge = dias => {
+                  if(dias===null) return {txt:"sin movs",col:"#4b5563"};
+                  if(dias>90) return {txt:">3 meses",col:"#f87171"};
+                  if(dias>30) return {txt:">1 mes",col:"#f59e0b"};
+                  if(dias>7) return {txt:">1 semana",col:"#60a5fa"};
+                  return {txt:"reciente",col:"#34d399"};
+                };
+                const fmtDias = dias => dias===null?"—":dias===0?"hoy":dias===1?"1 día":dias+" días";
+
+                const CardMetrica = ({title,color,children}) => (
+                  <div style={{...S.card,borderColor:color+"33",marginBottom:16}}>
+                    <div style={{fontSize:9,letterSpacing:1.5,color,textTransform:"uppercase",fontWeight:700,marginBottom:14}}>{title}</div>
+                    {children}
+                  </div>
+                );
+
+                return (
+                  <div>
+                    {/* ── Exposición por socio ── */}
+                    <CardMetrica title="⚡ Exposición por socio" color="#e879f9">
+                      {porSocio.map(({socio,color,deudaUSD,creditoUSD})=>{
+                        const maxBar = Math.max(...porSocio.map(x=>Math.max(Math.abs(x.deudaUSD),x.creditoUSD)),1);
+                        return (
+                          <div key={socio} style={{marginBottom:14}}>
+                            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:5}}>
+                              <div style={{display:"flex",alignItems:"center",gap:7}}>
+                                <div style={{width:8,height:8,borderRadius:"50%",background:color}}/>
+                                <span style={{fontSize:12,color:"#c8d8e8",fontWeight:600}}>{socio}</span>
+                              </div>
+                              <div style={{display:"flex",gap:16}}>
+                                {deudaUSD!==0&&<span style={{fontSize:11,color:"#f87171",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmtUSD(deudaUSD)}</span>}
+                                {creditoUSD!==0&&<span style={{fontSize:11,color:"#34d399",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>+{fmtUSD(creditoUSD)}</span>}
+                              </div>
+                            </div>
+                            <div style={{display:"flex",gap:3,height:6,borderRadius:4,overflow:"hidden",background:"rgba(255,255,255,0.04)"}}>
+                              <div style={{width:Math.abs(deudaUSD)/maxBar*100+"%",background:"#f87171",borderRadius:4,transition:"width .3s"}}/>
+                              <div style={{width:creditoUSD/maxBar*100+"%",background:"#34d399",borderRadius:4,transition:"width .3s"}}/>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </CardMetrica>
+
+                    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16}}>
+                      {/* ── Top deudores ── */}
+                      <CardMetrica title={"🔴 Top deudores ("+deudores.length+")"} color="#f87171">
+                        {deudores.length===0?<div style={{color:"#4b5563",fontSize:12}}>Sin deudores</div>:deudores.slice(0,8).map(({c,totalUSD,diasAntig})=>{
+                          const badge=antigBadge(diasAntig);
+                          return (
+                            <div key={c.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",borderBottom:"1px solid rgba(99,160,255,0.06)"}}>
+                              <div>
+                                <div style={{fontSize:12,color:c.moroso?"#f87171":"#a8c0d6",fontWeight:c.moroso?700:400}}>
+                                  {c.moroso&&"⚠️ "}{c.nombre} {c.apellido}
+                                </div>
+                                <div style={{display:"flex",alignItems:"center",gap:6,marginTop:2}}>
+                                  <span style={{fontSize:9,color:badge.col,background:badge.col+"18",padding:"1px 6px",borderRadius:10,fontWeight:600}}>{badge.txt}</span>
+                                  <span style={{fontSize:9,color:"#4b5563"}}>{fmtDias(diasAntig)}</span>
+                                </div>
+                              </div>
+                              <span style={{fontSize:13,fontWeight:700,color:"#f87171",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmtUSD(totalUSD)}</span>
+                            </div>
+                          );
+                        })}
+                      </CardMetrica>
+
+                      {/* ── Top financiadores ── */}
+                      <CardMetrica title={"🟢 Me financian ("+acreedores.length+")"} color="#34d399">
+                        {acreedores.length===0?<div style={{color:"#4b5563",fontSize:12}}>Sin acreedores</div>:acreedores.slice(0,8).map(({c,totalUSD,diasAntig})=>{
+                          const badge=antigBadge(diasAntig);
+                          return (
+                            <div key={c.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",borderBottom:"1px solid rgba(99,160,255,0.06)"}}>
+                              <div>
+                                <div style={{fontSize:12,color:"#a8c0d6"}}>{c.nombre} {c.apellido}</div>
+                                <div style={{display:"flex",alignItems:"center",gap:6,marginTop:2}}>
+                                  <span style={{fontSize:9,color:badge.col,background:badge.col+"18",padding:"1px 6px",borderRadius:10,fontWeight:600}}>{badge.txt}</span>
+                                  <span style={{fontSize:9,color:"#4b5563"}}>{fmtDias(diasAntig)}</span>
+                                </div>
+                              </div>
+                              <span style={{fontSize:13,fontWeight:700,color:"#34d399",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>+{fmtUSD(totalUSD)}</span>
+                            </div>
+                          );
+                        })}
+                      </CardMetrica>
+                    </div>
+
+                    {/* ── Tabla completa con antigüedad ── */}
+                    <CardMetrica title="📅 Detalle antigüedad — todos los clientes con saldo" color="#60a5fa">
+                      <div style={{overflowX:"auto"}}>
+                        <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,fontFamily:"inherit"}}>
+                          <thead>
+                            <tr style={{borderBottom:"1px solid rgba(99,160,255,0.1)"}}>
+                              {["Cliente","Socio","Total USD","Antigüedad","Estado"].map(h=>(
+                                <th key={h} style={{textAlign:h==="Total USD"?"right":"left",padding:"6px 10px",fontSize:9,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,whiteSpace:"nowrap"}}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {[...metClientes].sort((a,b)=>a.totalUSD-b.totalUSD).map(({c,totalUSD,diasAntig,primerMov})=>{
+                              const badge=antigBadge(diasAntig);
+                              const socioCol=SOCIOS_COL[c.socio||"Manuel Sala"]||"#6b8aad";
+                              return (
+                                <tr key={c.id} style={{borderBottom:"1px solid rgba(99,160,255,0.04)"}}>
+                                  <td style={{padding:"7px 10px",color:c.moroso?"#f87171":totalUSD<0?"#fca5a5":"#a8c0d6",fontWeight:c.moroso||totalUSD<0?600:400}}>
+                                    {c.moroso&&"⚠️ "}{c.nombre} {c.apellido}
+                                  </td>
+                                  <td style={{padding:"7px 10px"}}>
+                                    <span style={{fontSize:9,color:socioCol,fontWeight:600}}>{c.socio||"Manuel Sala"}</span>
+                                  </td>
+                                  <td style={{padding:"7px 10px",textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700,color:totalUSD<0?"#f87171":"#34d399"}}>
+                                    {totalUSD<0?"":"+"}{ fmtUSD(totalUSD)}
+                                  </td>
+                                  <td style={{padding:"7px 10px",color:"#6b8aad",fontSize:11}}>{primerMov||"—"}</td>
+                                  <td style={{padding:"7px 10px"}}>
+                                    <span style={{fontSize:9,color:badge.col,background:badge.col+"18",padding:"2px 8px",borderRadius:10,fontWeight:600,whiteSpace:"nowrap"}}>{badge.txt} · {fmtDias(diasAntig)}</span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </CardMetrica>
+                  </div>
+                );
+              })()}
+
+              {/* ══════════════════════════════════════════════════════════════
+                  TAB: TABLA POSICIÓN
+              ══════════════════════════════════════════════════════════════ */}
+              {tabPosicion==="tabla"&&<div>
 
               {/* ── Controles: columnas + umbral ────────────────────────────── */}
               <div style={{display:"flex",gap:16,marginBottom:14,flexWrap:"wrap",alignItems:"center",justifyContent:"space-between"}}>
@@ -8057,6 +8239,7 @@ function AppInterna({ usuario }) {
                   </div>
                 </div>
               )}
+              </div>}
             </div>
           );
         })()}
