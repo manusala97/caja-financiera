@@ -6882,6 +6882,10 @@ function AppInterna({ usuario }) {
                           style={{width:22,height:22,borderRadius:4,background:c.oculto?"rgba(248,113,113,0.1)":"transparent",border:"1px solid "+(c.oculto?"#f87171":"#374151"),color:c.oculto?"#f87171":"#4b5563",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>
                           {c.oculto?"👁":"○"}
                         </button>
+                        <button title={c.moroso?"Quitar moroso":"Marcar moroso"} onClick={async e=>{e.stopPropagation();const nuevo=!c.moroso;await SB.from("clientes").update({moroso:nuevo}).eq("id",c.id);setClientes(p=>p.map(x=>x.id===c.id?{...x,moroso:nuevo}:x));notify(nuevo?"⚠️ Marcado como moroso":"✓ Quitado de morosos");}}
+                          style={{width:22,height:22,borderRadius:4,background:c.moroso?"rgba(248,113,113,0.15)":"transparent",border:"1px solid "+(c.moroso?"#f87171":"#374151"),color:c.moroso?"#f87171":"#4b5563",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>
+                          ⚠
+                        </button>
                         <button onClick={e=>{e.stopPropagation();eliminarCliente(c.id);}} style={{width:22,height:22,borderRadius:4,background:"transparent",border:"1px solid #374151",color:"#94a3b8",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>x</button>
                       </div>
                     </div>
@@ -7847,6 +7851,7 @@ function AppInterna({ usuario }) {
                       let lista = clientes.filter(c=>{
                         const tieneInv=inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id));
                         if(tieneInv) return false;
+                        if(c.moroso) return false; // morosos van a tabla separada
                         if(c.oculto===true&&!mostrarOcultos) return false;
                         // umbral: ocultar si ninguna moneda supera el mínimo
                         if(umbralPosicion>0){
@@ -8003,6 +8008,55 @@ function AppInterna({ usuario }) {
                   </tfoot>
                 </table>
               </div>
+
+              {/* ── Tabla Morosos ────────────────────────────────────────────── */}
+              {clientes.some(c=>c.moroso)&&(
+                <div style={{marginTop:24}}>
+                  <div style={{fontSize:9,letterSpacing:2,color:"#f87171",textTransform:"uppercase",fontWeight:700,marginBottom:10}}>⚠ Deudores Morosos — en gestión de cobro</div>
+                  <div style={{overflowX:"auto",borderRadius:12,border:"1px solid rgba(248,113,113,0.15)"}}>
+                    <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,fontFamily:"inherit",minWidth:500}}>
+                      <thead>
+                        <tr style={{background:"rgba(248,113,113,0.05)"}}>
+                          <th style={{textAlign:"left",padding:"10px 14px",borderBottom:"1px solid rgba(248,113,113,0.1)",color:"#f87171",fontSize:9,letterSpacing:1.5,textTransform:"uppercase",fontWeight:700}}>CLIENTE</th>
+                          {MONEDAS_VIS.map(m=>(
+                            <th key={m.id} style={{textAlign:"right",padding:"10px 14px",borderBottom:"1px solid rgba(248,113,113,0.1)",color:m.color+"99",fontSize:9,letterSpacing:1,textTransform:"uppercase",fontWeight:700}}>{m.id}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {clientes.filter(c=>c.moroso).map((c,i)=>(
+                          <tr key={c.id} style={{background:i%2===0?"transparent":"rgba(255,255,255,0.01)"}}>
+                            <td style={{padding:"9px 14px",fontWeight:500,color:"#f87171",borderBottom:"1px solid rgba(248,113,113,0.06)"}}>
+                              ⚠️ {c.nombre} {c.apellido}
+                            </td>
+                            {MONEDAS_VIS.map(m=>{ const val=getS(c.id,m.id);
+                              return (
+                                <td key={m.id} style={{textAlign:"right",padding:"9px 14px",borderBottom:"1px solid rgba(248,113,113,0.06)"}}>
+                                  <span style={{fontSize:11.5,fontWeight:val!==0?600:400,color:val>0?"#fca5a5":val<0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:val!==0?"'JetBrains Mono','Fira Mono',monospace":"inherit"}}>
+                                    {val!==0?fmt(val):"—"}
+                                  </span>
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr style={{background:"rgba(248,113,113,0.08)"}}>
+                          <td style={{padding:"10px 14px",fontSize:12,color:"#f87171",fontWeight:700}}>TOTAL MOROSOS</td>
+                          {MONEDAS_VIS.map(m=>(
+                            <td key={m.id} style={{textAlign:"right",padding:"10px 14px"}}>
+                              <span style={{fontSize:13,fontWeight:700,color:totsMorosos[m.id]!==0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                                {totsMorosos[m.id]!==0?fmt(totsMorosos[m.id]):"—"}
+                              </span>
+                            </td>
+                          ))}
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}
