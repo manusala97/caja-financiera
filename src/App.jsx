@@ -7837,15 +7837,16 @@ function AppInterna({ usuario }) {
                   return cross>0?monto*cross:0;
                 };
 
-                // Para cada cliente: saldo total en USD equiv, antigüedad (fecha primer mov que generó saldo)
+                // Para cada cliente: saldo total en USD equiv, antigüedad ponderada
                 const metClientes = clientes
                   .filter(c=>!inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id)))
                   .map(c=>{
-                    const movsCli = movsCC.filter(m=>Number(m.cliente_id)===Number(c.id));
+                    const movsCli = (c.movimientos||[]).filter(m=>m&&m.fecha);
                     const saldos = saldoCC(c);
                     const totalUSD = MONEDAS.reduce((s,m)=>s+toUSD(saldos[m.id]||0,m.id),0);
-                    // fecha del primer movimiento con saldo en la dirección actual
-                    const primerMov = movsCli.length>0 ? movsCli.reduce((min,m)=>m.fecha<min?m.fecha:min, movsCli[0].fecha) : null;
+                    // Antigüedad: fecha del movimiento más antiguo de esta cuenta
+                    const fechas = movsCli.map(m=>m.fecha).filter(Boolean).sort();
+                    const primerMov = fechas.length>0 ? fechas[0] : null;
                     const diasAntig = primerMov ? diasDesde(primerMov) : null;
                     return { c, totalUSD, primerMov, diasAntig, saldos };
                   })
@@ -7872,7 +7873,7 @@ function AppInterna({ usuario }) {
                 };
                 const fmtDias = dias => dias===null?"—":dias===0?"hoy":dias===1?"1 día":dias+" días";
 
-                const CardMetrica = ({title,color,children}) => (
+                const cardMetrica = (title,color,children) => (
                   <div style={{...S.card,borderColor:color+"33",marginBottom:16}}>
                     <div style={{fontSize:9,letterSpacing:1.5,color,textTransform:"uppercase",fontWeight:700,marginBottom:14}}>{title}</div>
                     {children}
@@ -7882,8 +7883,8 @@ function AppInterna({ usuario }) {
                 return (
                   <div>
                     {/* ── Exposición por socio ── */}
-                    <CardMetrica title="⚡ Exposición por socio" color="#e879f9">
-                      {porSocio.map(({socio,color,deudaUSD,creditoUSD})=>{
+                    {cardMetrica("⚡ Exposición por socio","#e879f9",
+                      porSocio.map(({socio,color,deudaUSD,creditoUSD})=>{
                         const maxBar = Math.max(...porSocio.map(x=>Math.max(Math.abs(x.deudaUSD),x.creditoUSD)),1);
                         return (
                           <div key={socio} style={{marginBottom:14}}>
@@ -7903,13 +7904,13 @@ function AppInterna({ usuario }) {
                             </div>
                           </div>
                         );
-                      })}
-                    </CardMetrica>
+                      })
+                    )}
 
                     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16}}>
                       {/* ── Top deudores ── */}
-                      <CardMetrica title={"🔴 Top deudores ("+deudores.length+")"} color="#f87171">
-                        {deudores.length===0?<div style={{color:"#4b5563",fontSize:12}}>Sin deudores</div>:deudores.slice(0,8).map(({c,totalUSD,diasAntig})=>{
+                      {cardMetrica("🔴 Top deudores ("+deudores.length+")","#f87171",
+                        deudores.length===0?<div style={{color:"#4b5563",fontSize:12}}>Sin deudores</div>:deudores.slice(0,8).map(({c,totalUSD,diasAntig})=>{
                           const badge=antigBadge(diasAntig);
                           return (
                             <div key={c.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",borderBottom:"1px solid rgba(99,160,255,0.06)"}}>
@@ -7925,12 +7926,12 @@ function AppInterna({ usuario }) {
                               <span style={{fontSize:13,fontWeight:700,color:"#f87171",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmtUSD(totalUSD)}</span>
                             </div>
                           );
-                        })}
-                      </CardMetrica>
+                        })
+                      )}
 
                       {/* ── Top financiadores ── */}
-                      <CardMetrica title={"🟢 Me financian ("+acreedores.length+")"} color="#34d399">
-                        {acreedores.length===0?<div style={{color:"#4b5563",fontSize:12}}>Sin acreedores</div>:acreedores.slice(0,8).map(({c,totalUSD,diasAntig})=>{
+                      {cardMetrica("🟢 Me financian ("+acreedores.length+")","#34d399",
+                        acreedores.length===0?<div style={{color:"#4b5563",fontSize:12}}>Sin acreedores</div>:acreedores.slice(0,8).map(({c,totalUSD,diasAntig})=>{
                           const badge=antigBadge(diasAntig);
                           return (
                             <div key={c.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",borderBottom:"1px solid rgba(99,160,255,0.06)"}}>
@@ -7944,12 +7945,12 @@ function AppInterna({ usuario }) {
                               <span style={{fontSize:13,fontWeight:700,color:"#34d399",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>+{fmtUSD(totalUSD)}</span>
                             </div>
                           );
-                        })}
-                      </CardMetrica>
+                        })
+                      )}
                     </div>
 
                     {/* ── Tabla completa con antigüedad ── */}
-                    <CardMetrica title="📅 Detalle antigüedad — todos los clientes con saldo" color="#60a5fa">
+                    {cardMetrica("📅 Detalle antigüedad — todos los clientes con saldo","#60a5fa",
                       <div style={{overflowX:"auto"}}>
                         <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,fontFamily:"inherit"}}>
                           <thead>
@@ -7984,7 +7985,7 @@ function AppInterna({ usuario }) {
                           </tbody>
                         </table>
                       </div>
-                    </CardMetrica>
+                    )}
                   </div>
                 );
               })()}
