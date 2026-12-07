@@ -7749,9 +7749,20 @@ function AppInterna({ usuario }) {
             const te=parse(d.tasaEndoso||"0");
             return te>0 ? s+d.nominal*(1-te/100) : s+(d.mFinal||d.nominal);
           },0);
+          // ── morosos ──────────────────────────────────────────────────────────
+          const totsMorosos = Object.fromEntries(MONEDAS.map(m=>[m.id,
+            clientes.filter(c=>c.moroso).reduce((s,c)=>s+getS(c.id,m.id),0)
+          ]));
           const patrimonioTot = Object.fromEntries(MONEDAS.map(m=>[m.id,(saldos[m.id]||0)+totsCC[m.id]+(m.id==="ARS"?totalDifPos:0)]));
+          const patrimonioOp = Object.fromEntries(MONEDAS.map(m=>[m.id,patrimonioTot[m.id]-totsMorosos[m.id]]));
           const totalPatUSD = MONEDAS.reduce((s,m)=>{
             const v=patrimonioTot[m.id];
+            if(!v) return s;
+            if(m.id==="USD"||m.id==="USDT") return s+v;
+            return s;
+          },0);
+          const totalPatOpUSD = MONEDAS.reduce((s,m)=>{
+            const v=patrimonioOp[m.id];
             if(!v) return s;
             if(m.id==="USD"||m.id==="USDT") return s+v;
             return s;
@@ -7760,9 +7771,9 @@ function AppInterna({ usuario }) {
           const totalCCUSD = totsCC["USD"]+(totsCC["USDT"]||0);
 
           const statTiles=[
-            {label:"Patrimonio Total",sub:"USD + USDT",value:fmtUSD(totalPatUSD),color:"#60a5fa",icon:"◈"},
+            {label:"Patrimonio Operativo",sub:"Sin morosos · USD + USDT",value:fmtUSD(totalPatOpUSD),color:"#34d399",icon:"◈"},
+            {label:"Patrimonio Total",sub:"Incl. morosos · USD + USDT",value:fmtUSD(totalPatUSD),color:"#60a5fa",icon:"◈"},
             {label:"Caja Física",sub:"Efectivo USD",value:fmtUSD(totalCajaUSD),color:"#34d399",icon:"◉"},
-            {label:"Total CC",sub:"Cuentas corrientes USD",value:fmtUSD(totalCCUSD),color:"#60a5fa",icon:"◧"},
             {label:"Cheques a Cobrar",sub:"ARS diferidos",value:"$"+fmt(totalDifPos),color:"#f59e0b",icon:"◫"},
           ];
 
@@ -7876,8 +7887,9 @@ function AppInterna({ usuario }) {
                           cursor:"grab",transition:"background 0.1s",
                           outline: dragOverId===c.id ? "1px solid rgba(99,160,255,0.3)" : "none"
                         }}>
-                        <td style={{padding:"9px 14px",fontWeight:500,color:"#a8c0d6",borderBottom:"1px solid rgba(99,160,255,0.04)"}}>
+                        <td style={{padding:"9px 14px",fontWeight:500,color:c.moroso?"#f87171":"#a8c0d6",borderBottom:"1px solid rgba(99,160,255,0.04)"}}>
                           <span style={{color:"rgba(99,160,255,0.2)",marginRight:8,fontSize:11,userSelect:"none"}}>⠿</span>
+                          {c.moroso&&<span title="Deudor moroso" style={{marginRight:6,fontSize:10}}>⚠️</span>}
                           {c.nombre} {c.apellido}
                         </td>
                         {MONEDAS_VIS.map(m=>{ const key=c.id+"_"+m.id,val=getS(c.id,m.id),isEd=editCell?.cId===c.id&&editCell?.mId===m.id;
@@ -7946,20 +7958,48 @@ function AppInterna({ usuario }) {
                         ))}
                       </tr>
                     </>)}
-                    {/* ── 4. Patrimonio Total ──────────────────────────── */}
+                    {/* ── 4. Morosos ───────────────────────────────────── */}
+                    {clientes.some(c=>c.moroso)&&(<>
+                      <tr>
+                        <td colSpan={MONEDAS_VIS.length+1} style={{padding:"6px 14px 2px",fontSize:8,letterSpacing:1.5,color:"#f87171",textTransform:"uppercase",fontWeight:700,background:"rgba(248,113,113,0.04)",borderTop:"1px solid rgba(248,113,113,0.15)"}}> ⚠ Deudores Morosos — en gestión de cobro</td>
+                      </tr>
+                      <tr style={{background:"rgba(248,113,113,0.04)"}}>
+                        <td style={{padding:"8px 14px 10px",fontSize:11,color:"#f87171",fontWeight:600}}>↳ Saldo morosos ({clientes.filter(c=>c.moroso).length} clientes)</td>
+                        {MONEDAS_VIS.map(m=>(
+                          <td key={m.id} style={{textAlign:"right",padding:"8px 14px 10px",borderBottom:"1px solid rgba(248,113,113,0.08)"}}>
+                            <span style={{fontSize:13,fontWeight:700,color:totsMorosos[m.id]!==0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                              {totsMorosos[m.id]!==0?fmt(totsMorosos[m.id]):"—"}
+                            </span>
+                          </td>
+                        ))}
+                      </tr>
+                    </>)}
+                    {/* ── 5. Patrimonio Total ──────────────────────────── */}
                     <tr>
                       <td colSpan={MONEDAS_VIS.length+1} style={{padding:"8px 14px 3px",fontSize:8,letterSpacing:1.5,color:"#60a5fa",textTransform:"uppercase",fontWeight:700,background:"rgba(99,160,255,0.06)",borderTop:"2px solid rgba(99,160,255,0.2)"}}> Patrimonio Total — TOTAL CONSOLIDADO</td>
                     </tr>
                     <tr style={{background:"rgba(99,160,255,0.06)"}}>
-                      <td style={{padding:"10px 14px 12px",fontSize:12,color:"#e8edf5",fontWeight:700}}>TOTAL</td>
+                      <td style={{padding:"10px 14px 6px",fontSize:12,color:"#e8edf5",fontWeight:700}}>TOTAL (incl. morosos)</td>
                       {MONEDAS_VIS.map(m=>(
-                        <td key={m.id} style={{textAlign:"right",padding:"10px 14px 12px"}}>
+                        <td key={m.id} style={{textAlign:"right",padding:"10px 14px 6px"}}>
                           <span style={{fontSize:14,fontWeight:700,color:patrimonioTot[m.id]>0?"#60a5fa":patrimonioTot[m.id]<0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
                             {patrimonioTot[m.id]!==0?fmt(patrimonioTot[m.id]):"—"}
                           </span>
                         </td>
                       ))}
                     </tr>
+                    {clientes.some(c=>c.moroso)&&(
+                    <tr style={{background:"rgba(99,160,255,0.08)"}}>
+                      <td style={{padding:"6px 14px 12px",fontSize:12,color:"#34d399",fontWeight:700}}>TOTAL OPERATIVO (sin morosos)</td>
+                      {MONEDAS_VIS.map(m=>(
+                        <td key={m.id} style={{textAlign:"right",padding:"6px 14px 12px"}}>
+                          <span style={{fontSize:14,fontWeight:700,color:patrimonioOp[m.id]>0?"#34d399":patrimonioOp[m.id]<0?"#f87171":"rgba(99,160,255,0.2)",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
+                            {patrimonioOp[m.id]!==0?fmt(patrimonioOp[m.id]):"—"}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+                    )}
                   </tfoot>
                 </table>
               </div>
