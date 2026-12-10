@@ -7783,6 +7783,131 @@ function AppInterna({ usuario }) {
             {label:"Cheques a Cobrar",sub:"ARS diferidos",value:"$"+fmt(totalDifPos),color:"#f59e0b",icon:"◫"},
           ];
 
+          // ── lista de clientes de la tabla (misma para pantalla y PDF) ─────────
+          const listaPos = (()=>{
+            let lista = clientes.filter(c=>{
+              const tieneInv=inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id));
+              if(tieneInv) return false;
+              if(c.moroso) return false; // morosos van a tabla separada
+              if(c.oculto===true&&!mostrarOcultos) return false;
+              // umbral: ocultar si ninguna moneda supera el mínimo
+              if(umbralPosicion>0){
+                const maxAbs=MONEDAS.reduce((mx,m)=>Math.max(mx,Math.abs(getS(c.id,m.id))),0);
+                if(maxAbs>0&&maxAbs<umbralPosicion) return false;
+              }
+              return true;
+            });
+            if(sortPosicion.col){
+              lista=[...lista].sort((a,b)=>(getS(b.id,sortPosicion.col)-getS(a.id,sortPosicion.col))*sortPosicion.dir);
+            }
+            return lista;
+          })();
+
+          // ── Exportar PDF de la posición (misma tabla, columnas y filtros que se ven) ──
+          async function exportarPDFPosicion(){
+            try{
+              notify("Generando PDF...");
+              const [{jsPDF},{default:autoTable}] = await Promise.all([import("jspdf"),import("jspdf-autotable")]);
+              const vis = MONEDAS_VIS;
+              const morosos = clientes.filter(c=>c.moroso);
+              const hayMorosos = morosos.length>0;
+              const doc = new jsPDF({orientation:vis.length>4?"landscape":"portrait",unit:"pt",format:"a4"});
+              const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
+              const M = 32;
+              const C = {bg:[10,15,26],head:[18,28,46],text:[200,216,232],dim:[107,138,173],faint:[70,92,125],green:[52,211,153],red:[248,113,113],blue:[96,165,250],amber:[245,158,11],line:[30,43,66]};
+              const hx = h => [1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+              const pintadas = new Set();
+              const pintarFondo = ()=>{ const p=doc.getCurrentPageInfo().pageNumber; if(pintadas.has(p)) return; pintadas.add(p); doc.setFillColor(...C.bg); doc.rect(0,0,PW,PH,"F"); };
+              pintarFondo();
+
+              // Encabezado
+              doc.setFont("helvetica","bold"); doc.setFontSize(16); doc.setTextColor(...C.text);
+              doc.text("STS FINANCIERA",M,M+10);
+              doc.setFontSize(8); doc.setTextColor(...C.blue);
+              doc.text("POSICIÓN CONSOLIDADA",M,M+24);
+              doc.setFont("helvetica","normal"); doc.setTextColor(...C.dim);
+              doc.text(fechaLarga,PW-M,M+10,{align:"right"});
+              doc.text("Para validación de cuentas corrientes",PW-M,M+24,{align:"right"});
+
+              // Tiles resumen
+              const gap=8, tw=(PW-M*2-gap*(statTiles.length-1))/statTiles.length, ty=M+38, th=42;
+              statTiles.forEach((t,i)=>{
+                const x=M+i*(tw+gap);
+                doc.setFillColor(...C.head); doc.roundedRect(x,ty,tw,th,4,4,"F");
+                doc.setFont("helvetica","bold"); doc.setFontSize(6.5); doc.setTextColor(...hx(t.color));
+                doc.text(t.label.toUpperCase(),x+8,ty+13);
+                doc.setFontSize(11); doc.setTextColor(...C.text);
+                doc.text(String(t.value),x+8,ty+31);
+              });
+
+              // Nota de lectura y filtros activos
+              let y = ty+th+14;
+              doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(...C.dim);
+              doc.text("Saldo positivo = el cliente le debe a STS  |  saldo negativo = STS le debe al cliente.",M,y);
+              if(umbralPosicion>0){ y+=10; doc.text("Se ocultan clientes con saldos menores a "+umbralPosicion+" en todas las monedas.",M,y); }
+              y+=10;
+
+              const celda = v=>({content:v!==0?fmt(v):"-",styles:{halign:"right",fontStyle:v!==0?"bold":"normal",textColor:v>0?C.green:v<0?C.red:C.faint}});
+              const seccion = (txt,color)=>[{content:txt.toUpperCase(),colSpan:vis.length+1,styles:{fillColor:C.head,textColor:color,fontSize:6.5,fontStyle:"bold",cellPadding:{top:6,bottom:1,left:6,right:6}}}];
+              const filaTot = (label,color,vals,grande)=>[
+                {content:label,styles:{fillColor:C.head,textColor:color,fontStyle:"bold",fontSize:grande?9:8}},
+                ...vals.map(v=>({content:v!==0?fmt(v):"-",styles:{halign:"right",fillColor:C.head,fontStyle:"bold",fontSize:grande?10:8.5,textColor:v>0?color:v<0?C.red:C.faint}}))
+              ];
+
+              const body = listaPos.map(c=>[
+                {content:((c.nombre||"")+" "+(c.apellido||"")).trim(),styles:{textColor:C.text}},
+                ...vis.map(m=>celda(getS(c.id,m.id)))
+              ]);
+              body.push(seccion("Total CC Clientes",C.dim), filaTot("Suma neta cuentas corrientes",C.blue,vis.map(m=>totsCC[m.id])));
+              body.push(seccion("Caja física",C.dim), filaTot("Efectivo + Bóveda",C.green,vis.map(m=>saldos[m.id]||0)));
+              if(totalDifPos>0) body.push(seccion("Cheques a cobrar",C.dim), filaTot("Diferidos pendientes ("+difPendPos.length+")",C.amber,vis.map(m=>m.id==="ARS"?totalDifPos:0)));
+              if(hayMorosos) body.push(seccion("Deudores morosos - en gestión de cobro",C.red), filaTot("Saldo morosos ("+morosos.length+" clientes)",C.red,vis.map(m=>totsMorosos[m.id])));
+              body.push(seccion("Patrimonio total - consolidado",C.blue), filaTot(hayMorosos?"TOTAL (incl. morosos)":"TOTAL",C.blue,vis.map(m=>patrimonioTot[m.id]),true));
+              if(hayMorosos) body.push(filaTot("TOTAL OPERATIVO (sin morosos)",C.green,vis.map(m=>patrimonioOp[m.id]),true));
+
+              const comun = {
+                theme:"plain",
+                margin:{left:M,right:M,top:M,bottom:34},
+                styles:{font:"helvetica",fontSize:8,cellPadding:{top:4,bottom:4,left:6,right:6},textColor:C.text,lineWidth:0},
+                columnStyles:Object.fromEntries(vis.map((m,i)=>[i+1,{halign:"right"}])),
+                willDrawPage:pintarFondo,
+                rowPageBreak:"avoid",
+                didDrawCell:d=>{ if(d.section==="body"){ doc.setDrawColor(...C.line); doc.setLineWidth(0.4); doc.line(d.cell.x,d.cell.y+d.cell.height,d.cell.x+d.cell.width,d.cell.y+d.cell.height); } },
+              };
+              const headCols = (primero,colorHead)=>[[ {content:primero,styles:{halign:"left"}}, ...vis.map(m=>({content:m.id,styles:{halign:"right",textColor:hx(m.color)}})) ]];
+              const headStyles = {fillColor:C.head,textColor:C.dim,fontSize:7,fontStyle:"bold"};
+
+              autoTable(doc,{...comun,startY:y,head:headCols("CLIENTE"),headStyles,body});
+
+              // Tabla de morosos
+              if(hayMorosos){
+                let y2 = (doc.lastAutoTable?.finalY||y)+24;
+                if(y2>PH-130){ doc.addPage(); pintarFondo(); y2=M; }
+                doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.setTextColor(...C.red);
+                doc.text("DEUDORES MOROSOS - EN GESTIÓN DE COBRO",M,y2);
+                const bodyM = morosos.map(c=>[
+                  {content:((c.nombre||"")+" "+(c.apellido||"")).trim(),styles:{textColor:C.red}},
+                  ...vis.map(m=>celda(getS(c.id,m.id)))
+                ]);
+                bodyM.push(filaTot("TOTAL MOROSOS",C.red,vis.map(m=>totsMorosos[m.id]),true));
+                autoTable(doc,{...comun,startY:y2+8,head:headCols("CLIENTE"),headStyles:{...headStyles,textColor:C.red},body:bodyM});
+              }
+
+              // Pie con numeración
+              const n = doc.getNumberOfPages();
+              for(let p=1;p<=n;p++){
+                doc.setPage(p); doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(...C.faint);
+                doc.text("STS Financiera  |  Posición consolidada  |  "+fechaLarga,M,PH-18);
+                doc.text("Pág. "+p+" de "+n,PW-M,PH-18,{align:"right"});
+              }
+              doc.save("Posicion_STS_"+hoy+".pdf");
+              notify("PDF descargado ✓");
+            }catch(e){
+              console.error("PDF posición:",e);
+              notify("Error al generar PDF: "+(e?.message||e),false);
+            }
+          }
+
           return (
             <div>
               {/* ── Header ──────────────────────────────────────────────────── */}
@@ -7792,6 +7917,9 @@ function AppInterna({ usuario }) {
                   <div style={{fontSize:12,color:"#6b8aad"}}>Snapshot gerencial · {fechaLarga}</div>
                 </div>
                 <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                  <button onClick={exportarPDFPosicion} style={{...S.btn(false,"#34d399"),padding:"7px 14px"}}>
+                    ⬇ PDF Posición
+                  </button>
                   <button onClick={generarImagen} style={{...S.btn(false,"#60a5fa"),padding:"7px 14px"}}>
                     ⬇ Resumen PNG
                   </button>
@@ -7860,14 +7988,15 @@ function AppInterna({ usuario }) {
                   ? metTodos
                   : metTodos.filter(x=>(x.c.socio||"Manuel Sala")===filtroSocioMet);
 
-                const deudores  = [...metClientes].filter(x=>x.totalUSD<0).sort((a,b)=>a.totalUSD-b.totalUSD);
-                const acreedores= [...metClientes].filter(x=>x.totalUSD>0).sort((a,b)=>b.totalUSD-a.totalUSD);
+                // Convención CC: saldo > 0 = el cliente le debe a STS · saldo < 0 = STS le debe al cliente (nos financia)
+                const deudores  = [...metClientes].filter(x=>x.totalUSD>0).sort((a,b)=>b.totalUSD-a.totalUSD);
+                const acreedores= [...metClientes].filter(x=>x.totalUSD<0).sort((a,b)=>a.totalUSD-b.totalUSD);
 
                 // Resumen por socio (siempre sobre todos para el gráfico de torta/barras)
                 const porSocio = Object.entries(SOCIOS_COL).map(([socio,color])=>{
                   const cliS = metTodos.filter(x=>(x.c.socio||"Manuel Sala")===socio);
-                  const deudaUSD   = cliS.filter(x=>x.totalUSD<0).reduce((s,x)=>s+x.totalUSD,0);
-                  const creditoUSD = cliS.filter(x=>x.totalUSD>0).reduce((s,x)=>s+x.totalUSD,0);
+                  const deudaUSD   = cliS.filter(x=>x.totalUSD>0).reduce((s,x)=>s+x.totalUSD,0);          // nos deben
+                  const creditoUSD = Math.abs(cliS.filter(x=>x.totalUSD<0).reduce((s,x)=>s+x.totalUSD,0)); // nos financian
                   return {socio,color,deudaUSD,creditoUSD,cant:cliS.length};
                 }).filter(x=>x.deudaUSD!==0||x.creditoUSD!==0);
 
@@ -7942,19 +8071,15 @@ function AppInterna({ usuario }) {
                           {(()=>{
                             const fmtSaldo = (v,m) => {
                               if(!v||Math.abs(v)<0.01) return null;
-                              const prefix = v>0?"+":"";
-                              if(m.id==="ARS") return prefix+"$"+fmt(v);
-                              if(m.id==="BRL") return prefix+"R$"+fmt(v);
-                              if(m.id==="GBP") return prefix+"£"+fmt(v);
-                              return prefix+m.simbolo+fmtUSD(v);
+                              return (v>0?"+":"-")+m.simbolo+fmt(Math.abs(v));
                             };
                             const chipsSaldo = (saldosC, esDeudor) =>
                               MONEDAS.map(m=>{
                                 const v = saldosC[m.id]||0;
                                 const txt = fmtSaldo(v,m);
                                 if(!txt) return null;
-                                // si es deudor esperamos negativos, si acreedor positivos
-                                const color = esDeudor?(v<0?"#f87171":"#f59e0b"):(v>0?"#34d399":"#f59e0b");
+                                // deudor = saldo positivo (nos debe) · acreedor = saldo negativo (nos financia); el signo contrario es neteo en otra moneda
+                                const color = esDeudor?(v>0?"#f87171":"#f59e0b"):(v<0?"#34d399":"#f59e0b");
                                 return <span key={m.id} style={{fontSize:8,color,background:color+"18",padding:"1px 5px",borderRadius:4,fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700,whiteSpace:"nowrap"}}>{m.id} {txt}</span>;
                               }).filter(Boolean);
 
@@ -7967,7 +8092,7 @@ function AppInterna({ usuario }) {
                                     <span style={{fontSize:11,color:c.moroso?"#f87171":"#a8c0d6",fontWeight:c.moroso?700:500}}>
                                       {c.moroso?"⚠ ":""}{c.nombre} {c.apellido}
                                     </span>
-                                    <span style={{fontSize:9,color:"#6b8aad"}}>{fmtUSD(totalUSD)} USD eq.</span>
+                                    <span style={{fontSize:9,color:"#6b8aad"}}>{fmtUSD(Math.abs(totalUSD))} eq.</span>
                                   </div>
                                   {/* barra de tamaño */}
                                   <div style={{height:4,background:"rgba(255,255,255,0.04)",borderRadius:2,marginBottom:6}}>
@@ -8050,7 +8175,7 @@ function AppInterna({ usuario }) {
                     </div>
 
                     {/* ══ Fila: Exposición por socio (barras apiladas SVG) ══ */}
-                    {card("⚡ Exposición neta por socio — USD equiv","#e879f9",
+                    {card("⚡ Por socio — ← nos deben · nos financian → (USD equiv)","#e879f9",
                       (()=>{
                         const svgW=500, svgH=90, padL=120, padR=20, padT=10, padB=10;
                         const innerW=svgW-padL-padR, innerH=svgH-padT-padB;
@@ -8079,7 +8204,7 @@ function AppInterna({ usuario }) {
                                   {/* barra crédito (derecha del eje) */}
                                   {creditoUSD!==0&&<>
                                     <rect x={midX} y={y} width={wC} height={14} fill="#34d399" rx="2" opacity="0.8"/>
-                                    <text x={midX+wC+3} y={y+10} fill="#34d399" fontSize="8" fontWeight="700">+{fmtUSD(creditoUSD)}</text>
+                                    <text x={midX+wC+3} y={y+10} fill="#34d399" fontSize="8" fontWeight="700">{fmtUSD(creditoUSD)}</text>
                                   </>}
                                 </g>
                               );
@@ -8105,9 +8230,9 @@ function AppInterna({ usuario }) {
                             </tr>
                           </thead>
                           <tbody>
-                            {[...metClientes].sort((a,b)=>a.totalUSD-b.totalUSD).map(({c,totalUSD,diasAntig,primerMov,saldosC})=>{
+                            {[...metClientes].sort((a,b)=>b.totalUSD-a.totalUSD).map(({c,totalUSD,diasAntig,primerMov,saldosC})=>{
                               const socioCol=SOCIOS_COL[c.socio||"Manuel Sala"]||"#6b8aad";
-                              const isD=totalUSD<0;
+                              const isD=totalUSD>0;
                               const dias=diasAntig;
                               const badgeCol=dias===null?"#4b5563":dias>90?"#f87171":dias>30?"#f59e0b":dias>7?"#60a5fa":"#34d399";
                               const badgeTxt=dias===null?"sin movs":dias>90?">3m":dias>30?">1m":dias>7?">1sem":"reciente";
@@ -8123,10 +8248,7 @@ function AppInterna({ usuario }) {
                                     const v=saldosC[m.id]||0;
                                     if(!v||Math.abs(v)<0.01) return <td key={m.id} style={{padding:"6px 8px",textAlign:"right",color:"#2a3a4a",fontSize:9}}>—</td>;
                                     const colV=v<0?"#f87171":"#34d399";
-                                    const txt = m.id==="ARS"?(v<0?"-$":"+$")+fmt(Math.abs(v))
-                                      : m.id==="BRL"?(v<0?"-R$":"+R$")+fmt(Math.abs(v))
-                                      : m.id==="GBP"?(v<0?"-£":"+£")+fmt(Math.abs(v))
-                                      : (v<0?"-":"+")+"$"+fmtUSD(Math.abs(v));
+                                    const txt = (v<0?"-":"+")+m.simbolo+fmt(Math.abs(v));
                                     return <td key={m.id} style={{padding:"6px 8px",textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace",fontWeight:700,color:colV,fontSize:10,whiteSpace:"nowrap"}}>{txt}</td>;
                                   })}
                                   <td style={{padding:"6px 8px",color:"#6b8aad",fontSize:10,whiteSpace:"nowrap"}}>{primerMov||"—"}</td>
@@ -8184,24 +8306,7 @@ function AppInterna({ usuario }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {(()=>{
-                      let lista = clientes.filter(c=>{
-                        const tieneInv=inversiones.some(x=>x.activa!==false&&x.estado!=="finalizada"&&Number(x.cliente_id)===Number(c.id));
-                        if(tieneInv) return false;
-                        if(c.moroso) return false; // morosos van a tabla separada
-                        if(c.oculto===true&&!mostrarOcultos) return false;
-                        // umbral: ocultar si ninguna moneda supera el mínimo
-                        if(umbralPosicion>0){
-                          const maxAbs=MONEDAS.reduce((mx,m)=>Math.max(mx,Math.abs(getS(c.id,m.id))),0);
-                          if(maxAbs>0&&maxAbs<umbralPosicion) return false;
-                        }
-                        return true;
-                      });
-                      if(sortPosicion.col){
-                        lista=[...lista].sort((a,b)=>(getS(b.id,sortPosicion.col)-getS(a.id,sortPosicion.col))*sortPosicion.dir);
-                      }
-                      return lista;
-                    })().map((c,i)=>(
+                    {listaPos.map((c,i)=>(
                       <tr key={c.id}
                         draggable
                         onDragStart={e=>{ e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain", String(c.id)); dragSrcId.current=c.id; }}
