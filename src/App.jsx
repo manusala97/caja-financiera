@@ -5565,38 +5565,17 @@ function AppInterna({ usuario }) {
   // ===== FIN POLLING =====
 
   // ===== CONTROL DE CUPONES: tickets con 72 hs cumplidas → CC LA FORTALEZA POSNET y PROVEEDOR POSNET =====
-  // Al abrir y cada 5 minutos. Los pagos al local y los cobros del proveedor se siguen cargando a mano.
-  const avisoCuponesRef = useRef("");
+  // Una sola vez al abrir, en silencio: no recarga la pantalla ni muestra carteles.
+  // Lo que escribe lo trae el refresco de siempre (cada 30 s, que se frena si estás escribiendo).
+  // Solo avisa si algo falla (una vez). Los pagos al local y los cobros del proveedor se cargan a mano.
+  const cuponesHechoRef = useRef(false);
   useEffect(()=>{
-    if(cargando) return;
-    let vivo = true;
-    const sync = async()=>{
-      try{
-        const r = await sincronizarCupones(SB, SB_KEY);
-        if(!vivo||!r) return;
-        if(r.faltan.length){
-          const aviso = "Control de cupones: no encuentro la CC "+r.faltan.join(" ni ")+". Creala con ese nombre.";
-          if(avisoCuponesRef.current!==aviso){ avisoCuponesRef.current=aviso; notify(aviso,false); }
-        }
-        if(r.nuevos||r.actualizados||r.borrados){
-          const {data:movs} = await SB.from("movimientos_cc").select("*").order("id",{ascending:true}).limit(50000);
-          if(vivo&&movs) setClientes(prev=>prev.map(cl=>({
-            ...cl,
-            movimientos:movs.filter(m=>Number(m.cliente_id)===Number(cl.id)).map(m=>({
-              id:m.id,hora:m.hora,fecha:m.fecha,tipo:m.tipo,moneda:m.moneda,monto:Number(m.monto),nota:m.nota,impacta_caja:m.impacta_caja||false
-            }))
-          })));
-          const partes=[r.nuevos&&`${r.nuevos} nuevo(s)`,r.actualizados&&`${r.actualizados} actualizado(s)`,r.borrados&&`${r.borrados} borrado(s)`].filter(Boolean);
-          notify("Cupones → CC: "+partes.join(", "));
-        }
-      }catch(e){
-        const aviso = "Control de cupones: "+e.message;
-        if(vivo&&avisoCuponesRef.current!==aviso){ avisoCuponesRef.current=aviso; notify(aviso,false); }
-      }
-    };
-    sync();
-    const iv = setInterval(sync, 5*60*1000);
-    return ()=>{ vivo=false; clearInterval(iv); };
+    if(cargando||cuponesHechoRef.current) return;
+    cuponesHechoRef.current = true;
+    sincronizarCupones(SB, SB_KEY).then(r=>{
+      if(r===null) cuponesHechoRef.current = false;   // sin sesión o sin configurar: se reintenta al volver a cargar
+      if(r&&r.faltan.length) notify("Control de cupones: no encuentro la CC "+r.faltan.join(" ni ")+". Creala con ese nombre.",false);
+    }).catch(e=>notify("Control de cupones: "+e.message,false));
   },[cargando]);
 
   if (cargando) return <STSLoadingScreen />;
