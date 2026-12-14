@@ -5294,7 +5294,6 @@ function AppInterna({ usuario }) {
     // Comisión: es un registro contable (le debemos la comisión), nunca toca la caja física.
     // "Comisión ref." es el texto con el que la solapa Referidores reconoce estas comisiones.
     const esComision = formCC.categoria==="referidor" || formCC.categoria==="comision";
-    if (formCC.categoria==="referidor" && formCC.moneda!=="ARS") { notify("La comisión de referidor se carga en ARS",false); return; }
     const simM = MONEDAS.find(m=>m.id===formCC.moneda)?.simbolo||"";
     const detalle = (formCC.nota||"").trim();
     const notaFinal = formCC.categoria==="referidor"
@@ -5467,7 +5466,6 @@ function AppInterna({ usuario }) {
       {id:"gastos",       label:"Gastos",         c:"#f43f5e"},
       {id:"socios",       label:"Socios",         c:"#a78bfa"},
       {id:"resumen_socios",label:"Por socio",     c:"#34d399"},
-      {id:"referidores",  label:"Referidores",    c:"#fb923c"},
     ].filter(p=>rolUsuario==="admin"||!["socios","resumen_socios"].includes(p.id))},
   ];
   // Todos los items (para mobile y para saber si pant está en "Más")
@@ -7063,7 +7061,7 @@ function AppInterna({ usuario }) {
                     <div style={{fontSize:9,letterSpacing:2,color:"#fb923c",marginBottom:5}}>COMISIÓN (LE DEBEMOS)</div>
                     <div style={{display:"flex",gap:5}}>
                       {[{id:"referidor",label:"⬡ Referidor"},{id:"comision",label:"% Otra comisión"}].map(t=>(
-                        <button key={t.id} onClick={()=>{setFormCC(f=>({...f,tipo:"ingreso_transf",categoria:t.id,impactaCaja:false,moneda:t.id==="referidor"?"ARS":f.moneda}));setTransCC(x=>({...x,activo:false}));setConvertirCC(cv=>({...cv,activo:false}));}}
+                        <button key={t.id} onClick={()=>{setFormCC(f=>({...f,tipo:"ingreso_transf",categoria:t.id,impactaCaja:false}));setTransCC(x=>({...x,activo:false}));setConvertirCC(cv=>({...cv,activo:false}));}}
                           style={{...S.btn(formCC.categoria===t.id&&!transCC.activo,"#fb923c"),flex:1}}>{t.label}</button>
                       ))}
                     </div>
@@ -7418,7 +7416,7 @@ function AppInterna({ usuario }) {
                   {formCC.categoria&&(
                     <div style={{padding:"8px 10px",borderRadius:8,border:"1px solid #fb923c44",background:"rgba(251,146,60,0.07)",marginBottom:10,fontSize:10,color:"#fb923c",lineHeight:1.5}}>
                       {formCC.categoria==="referidor"
-                        ? "Comisión de referidor: queda en su CC como \"le debemos\" y aparece sola en la solapa Referidores. No toca la caja."
+                        ? "Comisión de referidor: queda en su CC como \"le debemos\", en la moneda que elijas. No toca la caja."
                         : "Comisión: queda en su CC como \"le debemos\", marcada como comisión. No toca la caja."}
                     </div>
                   )}
