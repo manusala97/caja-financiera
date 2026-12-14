@@ -5544,16 +5544,30 @@ function AppInterna({ usuario }) {
     let enCurso = false, fallos = 0, saltear = 0, ticksIdle = 0;
     let ultimaActividad = Date.now();
 
+    // Huella liviana (RPC caja_huella): si no cambió nada, no se baja nada.
+    // Si la función todavía no existe en la base, cae al refresco completo de siempre.
+    let ultimaHuella = null, huellaDisponible = true;
+
     const refrescar = async()=>{
       if(enCurso) return;
       enCurso = true;
       try{
+        let huellaNueva = null;
+        if(huellaDisponible){
+          const rH = await SB.rpc("caja_huella",{p_dia:String(hoy)});
+          if(rH.error){ huellaDisponible = false; }          // función no creada: modo completo
+          else{
+            huellaNueva = rH.data;
+            if(huellaNueva!=null && huellaNueva===ultimaHuella){ fallos = 0; return; }   // sin cambios
+          }
+        }
+
         // Actualizar operaciones del día en segundo plano
         const rOps = await SB.from("operaciones").select("*").eq("dia_id",hoy).order("hora",{ascending:true});
         if(rOps.data) setOps(rOps.data.map(o=>({...(o.datos||{}),id:o.id,fecha:o.fecha||o.datos?.fecha,hora:o.hora||o.datos?.hora,tipo:o.tipo})));
 
-        // Actualizar movimientos CC en segundo plano
-        const rMov = await SB.from("movimientos_cc").select("*").order("id",{ascending:true}).limit(50000);
+        // Actualizar movimientos CC en segundo plano (solo las columnas que usa la app)
+        const rMov = await SB.from("movimientos_cc").select("id,cliente_id,hora,fecha,tipo,moneda,monto,nota,impacta_caja").order("id",{ascending:true}).limit(50000);
         if(rMov.data){
           const porCliente = new Map();
           for(const m of rMov.data){
@@ -5566,6 +5580,7 @@ function AppInterna({ usuario }) {
           setClientes(prev=>prev.map(cl=>({...cl,movimientos:porCliente.get(Number(cl.id))||[]})));
         }
         if(rOps.error||rMov.error) throw new Error((rOps.error||rMov.error).message||"error de consulta");
+        if(huellaNueva!=null) ultimaHuella = huellaNueva;       // solo se guarda si la descarga salió bien
         fallos = 0;
       }catch(e){
         fallos++; saltear = Math.min(2**fallos,10)-1; // 0,1,3,7,9... ticks de 30 s sin consultar
