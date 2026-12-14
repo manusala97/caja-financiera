@@ -5292,15 +5292,12 @@ function AppInterna({ usuario }) {
     const hora=new Date().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
     const fechaMov = formCC.fecha || hoy;
     // Comisión: es un registro contable (le debemos la comisión), nunca toca la caja física.
-    // "Comisión ref." es el texto con el que la solapa Referidores reconoce estas comisiones.
-    const esComision = formCC.categoria==="referidor" || formCC.categoria==="comision";
+    const esComision = formCC.categoria==="comision";
     const simM = MONEDAS.find(m=>m.id===formCC.moneda)?.simbolo||"";
     const detalle = (formCC.nota||"").trim();
-    const notaFinal = formCC.categoria==="referidor"
-      ? "Comisión ref. manual"+(detalle?" — "+detalle:"")+" = "+simM+fmt(monto)+" "+formCC.moneda
-      : formCC.categoria==="comision"
-        ? "Comisión"+(detalle?" — "+detalle:"")+" = "+simM+fmt(monto)+" "+formCC.moneda
-        : formCC.nota;
+    const notaFinal = esComision
+      ? "Comisión"+(detalle?" — "+detalle:"")+" = "+simM+fmt(monto)+" "+formCC.moneda
+      : formCC.nota;
     const tipoMov = esComision ? "ingreso_transf" : formCC.tipo;
     const impacta = esComision ? false : !!formCC.impactaCaja;
     const ing=tipoMov==="ingreso_transf"||tipoMov==="ingreso_dep";
@@ -7060,7 +7057,7 @@ function AppInterna({ usuario }) {
                   <div style={{marginBottom:12}}>
                     <div style={{fontSize:9,letterSpacing:2,color:"#fb923c",marginBottom:5}}>COMISIÓN (LE DEBEMOS)</div>
                     <div style={{display:"flex",gap:5}}>
-                      {[{id:"referidor",label:"⬡ Referidor"},{id:"comision",label:"% Otra comisión"}].map(t=>(
+                      {[{id:"comision",label:"% Comisión (referidor u otra)"}].map(t=>(
                         <button key={t.id} onClick={()=>{setFormCC(f=>({...f,tipo:"ingreso_transf",categoria:t.id,impactaCaja:false}));setTransCC(x=>({...x,activo:false}));setConvertirCC(cv=>({...cv,activo:false}));}}
                           style={{...S.btn(formCC.categoria===t.id&&!transCC.activo,"#fb923c"),flex:1}}>{t.label}</button>
                       ))}
@@ -7415,9 +7412,7 @@ function AppInterna({ usuario }) {
                   </div>
                   {formCC.categoria&&(
                     <div style={{padding:"8px 10px",borderRadius:8,border:"1px solid #fb923c44",background:"rgba(251,146,60,0.07)",marginBottom:10,fontSize:10,color:"#fb923c",lineHeight:1.5}}>
-                      {formCC.categoria==="referidor"
-                        ? "Comisión de referidor: queda en su CC como \"le debemos\", en la moneda que elijas. No toca la caja."
-                        : "Comisión: queda en su CC como \"le debemos\", marcada como comisión. No toca la caja."}
+                      Comisión: queda en su CC como "le debemos", en la moneda que elijas, marcada como comisión. No toca la caja.
                     </div>
                   )}
                   {!formCC.categoria&&<div onClick={()=>setFormCC(f=>({...f,impactaCaja:!f.impactaCaja}))} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",borderRadius:8,border:"1px solid "+(formCC.impactaCaja?"#f59e0b44":"rgba(255,255,255,0.06)"),background:formCC.impactaCaja?"rgba(245,158,11,0.08)":"transparent",cursor:"pointer",marginBottom:10,userSelect:"none"}}>
@@ -7432,7 +7427,7 @@ function AppInterna({ usuario }) {
                   <button onClick={()=>regMovCC(c.id)} style={formCC.categoria
                     ? {width:"100%",padding:10,borderRadius:7,background:"rgba(251,146,60,0.1)",border:"1px solid #fb923c",color:"#fb923c",fontFamily:"inherit",fontSize:12,fontWeight:700,cursor:"pointer"}
                     : {width:"100%",padding:10,borderRadius:7,background:esIngCC?"#052e16":formCC.tipo==="retiro_transf"?"#0a1e2e":"#1c0a0a",border:"1px solid "+colorCC[formCC.tipo],color:colorCC[formCC.tipo],fontFamily:"inherit",fontSize:12,fontWeight:700,cursor:"pointer"}}>
-                    {formCC.categoria==="referidor"?"Registrar comisión de referidor":formCC.categoria==="comision"?"Registrar comisión":labelBtn[formCC.tipo]}
+                    {formCC.categoria==="comision"?"Registrar comisión":labelBtn[formCC.tipo]}
                   </button>
                     </>
                   )}
