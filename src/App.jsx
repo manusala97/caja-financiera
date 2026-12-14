@@ -4141,7 +4141,7 @@ function AppInterna({ usuario }) {
   },[ops]);
   const [form, setForm] = useState({ tipo:"compra", moneda:"USD", monto:"", moneda2:"ARS", monto2:"", cotizacion:"", cliente:"", nota:"", cn:"", cpct:"", dn:"", dtm:"58", dtg:"2.5", dfr:hoy, dfv:"", dfa:"", tn:"", tpct:"", tcomFijo:"", tmoneda:"ARS", tpctOrigen:"", tpctDestino:"", ccOrigenBuscar:"", ccDestinoBuscar:"", baseImpactaCaja:"si", pagoCheqDif:"caja", pagoCheqDifCCId:"", pagoCheqDifCCBuscar:"", tipoCheqDif:"echeq", dTnaDeseada:"", swapMoneda:"USDT", swapDir:"vendo", swapCantidad:"", swapTCDolar:"", swapTCMoneda:"", swapMontoARS:"", swapCliente:"", swapDestinoDif:false, swapDestinoId:"", swapDestinoBuscar:"", swapImpactaCaja:true });
   const [swapDesglose, setSwapDesglose] = useState([{id:1,clienteId:"",buscar:"",monto:""}]);
-  const [formCC, setFormCC] = useState({ tipo:"ingreso_transf", moneda:"ARS", monto:"", nota:"", impactaCaja:true, fecha:"" });
+  const [formCC, setFormCC] = useState({ tipo:"ingreso_transf", moneda:"ARS", monto:"", nota:"", impactaCaja:true, fecha:"", categoria:"" });
   const [tDestinos, setTDestinos] = useState([{id:1,clienteId:"",buscar:"",monto:"",pct:"",nota:""}]);
   const [trade, setTrade] = useState({ modo:"spread_pct", dir:"vendo_base", mBase:"USDT", mQuote:"USD", cant:"", pp:"", po:"", prp:"", pro:"", cCant:"", cPm:"", cPc:"", cCot:"" });
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -5291,17 +5291,30 @@ function AppInterna({ usuario }) {
     const monto=parse(formCC.monto); if (!monto) { notify("Ingresa un monto",false); return; }
     const hora=new Date().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
     const fechaMov = formCC.fecha || hoy;
-    const ing=formCC.tipo==="ingreso_transf"||formCC.tipo==="ingreso_dep";
+    // Comisión: es un registro contable (le debemos la comisión), nunca toca la caja física.
+    // "Comisión ref." es el texto con el que la solapa Referidores reconoce estas comisiones.
+    const esComision = formCC.categoria==="referidor" || formCC.categoria==="comision";
+    if (formCC.categoria==="referidor" && formCC.moneda!=="ARS") { notify("La comisión de referidor se carga en ARS",false); return; }
+    const simM = MONEDAS.find(m=>m.id===formCC.moneda)?.simbolo||"";
+    const detalle = (formCC.nota||"").trim();
+    const notaFinal = formCC.categoria==="referidor"
+      ? "Comisión ref. manual"+(detalle?" — "+detalle:"")+" = "+simM+fmt(monto)+" "+formCC.moneda
+      : formCC.categoria==="comision"
+        ? "Comisión"+(detalle?" — "+detalle:"")+" = "+simM+fmt(monto)+" "+formCC.moneda
+        : formCC.nota;
+    const tipoMov = esComision ? "ingreso_transf" : formCC.tipo;
+    const impacta = esComision ? false : !!formCC.impactaCaja;
+    const ing=tipoMov==="ingreso_transf"||tipoMov==="ingreso_dep";
     // Si impactaCaja=true, modificar el saldo fisico
-    if (formCC.impactaCaja) {
+    if (impacta) {
       const ns=await leerSaldoFresco(); ns[formCC.moneda]=(ns[formCC.moneda]||0)+(ing?monto:-monto);
       setSaldos(ns);
       await guardarDia(ns,null,null);
     }
-    const mv={id:Date.now(),hora,fecha:fechaMov,tipo:formCC.tipo,moneda:formCC.moneda,monto,nota:formCC.nota,impacta_caja:formCC.impactaCaja||false};
-    await SB.from("movimientos_cc").insert({cliente_id:cId,hora:mv.hora,fecha:mv.fecha,tipo:mv.tipo,moneda:mv.moneda,monto:mv.monto,nota:mv.nota||"",impacta_caja:formCC.impactaCaja||false});
+    const mv={id:Date.now(),hora,fecha:fechaMov,tipo:tipoMov,moneda:formCC.moneda,monto,nota:notaFinal,impacta_caja:impacta};
+    await SB.from("movimientos_cc").insert({cliente_id:cId,hora:mv.hora,fecha:mv.fecha,tipo:mv.tipo,moneda:mv.moneda,monto:mv.monto,nota:mv.nota||"",impacta_caja:impacta});
     setClientes(p=>p.map(c=>c.id!==cId?c:{...c,movimientos:[...c.movimientos,mv]}));
-    setFormCC(f=>({...f,monto:"",nota:"",fecha:""})); notify("Movimiento registrado");
+    setFormCC(f=>({...f,monto:"",nota:"",fecha:""})); notify(esComision?"Comisión registrada":"Movimiento registrado");
   }
 
   async function agregarCliente() {
@@ -7033,7 +7046,7 @@ function AppInterna({ usuario }) {
                     <div style={{fontSize:9,letterSpacing:2,color:"#34d399",marginBottom:5}}>RECIBIS PLATA</div>
                     <div style={{display:"flex",gap:5}}>
                       {[{id:"ingreso_transf",label:"Transferencia"},{id:"ingreso_dep",label:"Deposito"}].map(t=>(
-                        <button key={t.id} onClick={()=>setFormCC(f=>({...f,tipo:t.id}))} style={{...S.btn(formCC.tipo===t.id,"#34d399"),flex:1}}>{t.label}</button>
+                        <button key={t.id} onClick={()=>setFormCC(f=>({...f,tipo:t.id,categoria:"",impactaCaja:f.categoria?true:f.impactaCaja}))} style={{...S.btn(formCC.tipo===t.id&&!formCC.categoria,"#34d399"),flex:1}}>{t.label}</button>
                       ))}
                     </div>
                   </div>
@@ -7041,7 +7054,17 @@ function AppInterna({ usuario }) {
                     <div style={{fontSize:9,letterSpacing:2,color:"#f97316",marginBottom:5}}>MANDAS PLATA</div>
                     <div style={{display:"flex",gap:5}}>
                       {[{id:"retiro_transf",label:"Transferencia",c:"#38bdf8"},{id:"retiro_efectivo",label:"Efectivo",c:"#f97316"}].map(t=>(
-                        <button key={t.id} onClick={()=>{setFormCC(f=>({...f,tipo:t.id}));setTransCC(t=>({...t,activo:false}));}} style={{...S.btn(formCC.tipo===t.id&&!transCC.activo,t.c),flex:1}}>{t.label}</button>
+                        <button key={t.id} onClick={()=>{setFormCC(f=>({...f,tipo:t.id,categoria:"",impactaCaja:f.categoria?true:f.impactaCaja}));setTransCC(t=>({...t,activo:false}));}} style={{...S.btn(formCC.tipo===t.id&&!transCC.activo&&!formCC.categoria,t.c),flex:1}}>{t.label}</button>
+                      ))}
+                    </div>
+                  </div>
+                  {/* Comisión: se carga en un clic, sin tocar la caja */}
+                  <div style={{marginBottom:12}}>
+                    <div style={{fontSize:9,letterSpacing:2,color:"#fb923c",marginBottom:5}}>COMISIÓN (LE DEBEMOS)</div>
+                    <div style={{display:"flex",gap:5}}>
+                      {[{id:"referidor",label:"⬡ Referidor"},{id:"comision",label:"% Otra comisión"}].map(t=>(
+                        <button key={t.id} onClick={()=>{setFormCC(f=>({...f,tipo:"ingreso_transf",categoria:t.id,impactaCaja:false,moneda:t.id==="referidor"?"ARS":f.moneda}));setTransCC(x=>({...x,activo:false}));setConvertirCC(cv=>({...cv,activo:false}));}}
+                          style={{...S.btn(formCC.categoria===t.id&&!transCC.activo,"#fb923c"),flex:1}}>{t.label}</button>
                       ))}
                     </div>
                   </div>
@@ -7392,7 +7415,14 @@ function AppInterna({ usuario }) {
                     <Lbl>Fecha <span style={{color:"#334155",fontSize:9,fontWeight:400,textTransform:"none",letterSpacing:0}}>(vacío = hoy)</span></Lbl>
                     <Inp type="date" value={formCC.fecha} max={hoy} onChange={e=>setFormCC(f=>({...f,fecha:e.target.value}))}/>
                   </div>
-                  <div onClick={()=>setFormCC(f=>({...f,impactaCaja:!f.impactaCaja}))} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",borderRadius:8,border:"1px solid "+(formCC.impactaCaja?"#f59e0b44":"rgba(255,255,255,0.06)"),background:formCC.impactaCaja?"rgba(245,158,11,0.08)":"transparent",cursor:"pointer",marginBottom:10,userSelect:"none"}}>
+                  {formCC.categoria&&(
+                    <div style={{padding:"8px 10px",borderRadius:8,border:"1px solid #fb923c44",background:"rgba(251,146,60,0.07)",marginBottom:10,fontSize:10,color:"#fb923c",lineHeight:1.5}}>
+                      {formCC.categoria==="referidor"
+                        ? "Comisión de referidor: queda en su CC como \"le debemos\" y aparece sola en la solapa Referidores. No toca la caja."
+                        : "Comisión: queda en su CC como \"le debemos\", marcada como comisión. No toca la caja."}
+                    </div>
+                  )}
+                  {!formCC.categoria&&<div onClick={()=>setFormCC(f=>({...f,impactaCaja:!f.impactaCaja}))} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",borderRadius:8,border:"1px solid "+(formCC.impactaCaja?"#f59e0b44":"rgba(255,255,255,0.06)"),background:formCC.impactaCaja?"rgba(245,158,11,0.08)":"transparent",cursor:"pointer",marginBottom:10,userSelect:"none"}}>
                     <div style={{width:16,height:16,borderRadius:4,border:"2px solid "+(formCC.impactaCaja?"#f59e0b":"#475569"),background:formCC.impactaCaja?"#f59e0b":"transparent",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
                       {formCC.impactaCaja&&<span style={{color:"#000",fontSize:11,fontWeight:900}}>✓</span>}
                     </div>
@@ -7400,9 +7430,11 @@ function AppInterna({ usuario }) {
                       <div style={{fontSize:11,fontWeight:600,color:formCC.impactaCaja?"#f59e0b":"#475569"}}>Impacta caja fisica</div>
                       <div style={{fontSize:10,color:"#334155"}}>{formCC.impactaCaja?"Se suma/resta de tu caja":"Solo registro contable"}</div>
                     </div>
-                  </div>
-                  <button onClick={()=>regMovCC(c.id)} style={{width:"100%",padding:10,borderRadius:7,background:esIngCC?"#052e16":formCC.tipo==="retiro_transf"?"#0a1e2e":"#1c0a0a",border:"1px solid "+colorCC[formCC.tipo],color:colorCC[formCC.tipo],fontFamily:"inherit",fontSize:12,fontWeight:700,cursor:"pointer"}}>
-                    {labelBtn[formCC.tipo]}
+                  </div>}
+                  <button onClick={()=>regMovCC(c.id)} style={formCC.categoria
+                    ? {width:"100%",padding:10,borderRadius:7,background:"rgba(251,146,60,0.1)",border:"1px solid #fb923c",color:"#fb923c",fontFamily:"inherit",fontSize:12,fontWeight:700,cursor:"pointer"}
+                    : {width:"100%",padding:10,borderRadius:7,background:esIngCC?"#052e16":formCC.tipo==="retiro_transf"?"#0a1e2e":"#1c0a0a",border:"1px solid "+colorCC[formCC.tipo],color:colorCC[formCC.tipo],fontFamily:"inherit",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                    {formCC.categoria==="referidor"?"Registrar comisión de referidor":formCC.categoria==="comision"?"Registrar comisión":labelBtn[formCC.tipo]}
                   </button>
                     </>
                   )}
