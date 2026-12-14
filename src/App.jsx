@@ -5534,33 +5534,79 @@ function AppInterna({ usuario }) {
   // ===== FIN REALTIME =====
 
   // ===== POLLING SILENCIOSO CADA 30 SEGUNDOS =====
+  // Cuida la base: cada consulta baja todo movimientos_cc, así que
+  //  · no consulta si la pestaña está en segundo plano (se actualiza al volver)
+  //  · si nadie toca la pantalla por 10 min, baja a una consulta cada 5 min (un monitor encendido sigue al día)
+  //  · nunca lanza una consulta encima de otra (si la base va lenta no se acumulan)
+  //  · si falla, espera más antes de reintentar (30 s, 1 min, 2 min... hasta 5 min)
   useEffect(()=>{
-    const interval = setInterval(async()=>{
+    const IDLE_MS = 10*60*1000;
+    let enCurso = false, fallos = 0, saltear = 0, ticksIdle = 0;
+    let ultimaActividad = Date.now();
+
+    const refrescar = async()=>{
+      if(enCurso) return;
+      enCurso = true;
+      try{
+        // Actualizar operaciones del día en segundo plano
+        const rOps = await SB.from("operaciones").select("*").eq("dia_id",hoy).order("hora",{ascending:true});
+        if(rOps.data) setOps(rOps.data.map(o=>({...(o.datos||{}),id:o.id,fecha:o.fecha||o.datos?.fecha,hora:o.hora||o.datos?.hora,tipo:o.tipo})));
+
+        // Actualizar movimientos CC en segundo plano
+        const rMov = await SB.from("movimientos_cc").select("*").order("id",{ascending:true}).limit(50000);
+        if(rMov.data){
+          const porCliente = new Map();
+          for(const m of rMov.data){
+            const k = Number(m.cliente_id);
+            if(!porCliente.has(k)) porCliente.set(k,[]);
+            porCliente.get(k).push({
+              id:m.id,hora:m.hora,fecha:m.fecha,tipo:m.tipo,moneda:m.moneda,monto:Number(m.monto),nota:m.nota,impacta_caja:m.impacta_caja||false
+            });
+          }
+          setClientes(prev=>prev.map(cl=>({...cl,movimientos:porCliente.get(Number(cl.id))||[]})));
+        }
+        if(rOps.error||rMov.error) throw new Error((rOps.error||rMov.error).message||"error de consulta");
+        fallos = 0;
+      }catch(e){
+        fallos++; saltear = Math.min(2**fallos,10)-1; // 0,1,3,7,9... ticks de 30 s sin consultar
+      }finally{
+        enCurso = false;
+      }
+      // Diferidos NO se actualizan en el polling — el usuario los edita manualmente en Cartera
+    };
+
+    const tick = ()=>{
+      if(document.hidden) return;                                   // pestaña en segundo plano
+      if(Date.now()-ultimaActividad>IDLE_MS){                       // sin actividad: 1 de cada 10 ticks
+        ticksIdle++; if(ticksIdle%10!==0) return;
+      }
+      if(saltear>0){ saltear--; return; }                           // espera tras un fallo
       // No actualizar si hay un input activo (usuario escribiendo en formulario)
       const activeEl = document.activeElement;
       const esInput = activeEl && (activeEl.tagName==="INPUT"||activeEl.tagName==="TEXTAREA"||activeEl.tagName==="SELECT");
       if(esInput) return;
       // No actualizar si acabamos de insertar algo
       if(ultimoInsertRef.current && Date.now()-ultimoInsertRef.current < 5000) return;
-      
-      // Actualizar operaciones del día en segundo plano
-      const {data:opsData} = await SB.from("operaciones").select("*").eq("dia_id",hoy).order("hora",{ascending:true});
-      if(opsData) setOps(opsData.map(o=>({...(o.datos||{}),id:o.id,fecha:o.fecha||o.datos?.fecha,hora:o.hora||o.datos?.hora,tipo:o.tipo})));
-      
-      // Actualizar movimientos CC en segundo plano
-      const {data:movs} = await SB.from("movimientos_cc").select("*").order("id",{ascending:true}).limit(50000);
-      if(movs) setClientes(prev=>prev.map(cl=>({
-        ...cl,
-        movimientos:(movs||[]).filter(m=>Number(m.cliente_id)===Number(cl.id)).map(m=>({
-          id:m.id,hora:m.hora,fecha:m.fecha,tipo:m.tipo,moneda:m.moneda,monto:Number(m.monto),nota:m.nota,impacta_caja:m.impacta_caja||false
-        }))
-      })));
+      refrescar();
+    };
 
-      // Diferidos NO se actualizan en el polling — el usuario los edita manualmente en Cartera
+    // al volver a la pestaña o retomar la actividad después de un rato, refresca enseguida
+    const marcar = ()=>{
+      const estabaIdle = Date.now()-ultimaActividad>IDLE_MS;
+      ultimaActividad = Date.now();
+      if(estabaIdle){ ticksIdle = 0; tick(); }
+    };
+    const alVolver = ()=>{ if(!document.hidden) marcar(); };
+    const eventos = ["mousemove","keydown","click","touchstart","scroll"];
+    eventos.forEach(ev=>window.addEventListener(ev,marcar,{passive:true}));
+    document.addEventListener("visibilitychange",alVolver);
 
-    }, 30000); // cada 30 segundos
-
-    return ()=>clearInterval(interval);
+    const interval = setInterval(tick, 30000); // cada 30 segundos
+    return ()=>{
+      clearInterval(interval);
+      eventos.forEach(ev=>window.removeEventListener(ev,marcar));
+      document.removeEventListener("visibilitychange",alVolver);
+    };
   },[hoy]);
   // ===== FIN POLLING =====
 
