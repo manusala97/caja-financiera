@@ -33,6 +33,7 @@ function STSLoadingScreen() {
 
 const SB_URL = "https://aauyrjwytyxabjxyaech.supabase.co";
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFhdXlyand5dHl4YWJqeHlhZWNoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI4NDc2MzcsImV4cCI6MjA4ODQyMzYzN30.KgsY8Oyn17eZrxHODj5jDXba-XrGx1H1bSh68jlSmmw";
+const PNL_COLS_LIVIANAS = "fecha,nivel1,intermediacion,int_usdars,int_usdtars,int_usdtusd,int_eur,int_brl,int_gbp,fee_total,fee_cheqdia,fee_cheqdif,fee_transf,fee_canje,posicion";
 const SB = createClient(SB_URL, SB_KEY
 );
 
@@ -273,6 +274,15 @@ function PantallaPnl({pnlData}) {
   const fmtU=(v)=>v==null?"—":(v>=0?"+":"")+Number(v).toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2});
   const pct=(v,t)=>t?((v/t)*100).toFixed(1)+"%":"—";
   const [pnlDetFecha,setPnlDetFecha]=useState(null);
+  const [detOps,setDetOps]=useState({});   // fecha -> detalle_ops (se pide solo al abrir el día)
+  useEffect(()=>{
+    if(!pnlDetFecha||detOps[pnlDetFecha]!==undefined) return;
+    let vivo=true;
+    SB.from("pnl_diario").select("detalle_ops").eq("fecha",pnlDetFecha).maybeSingle().then(({data})=>{
+      if(vivo) setDetOps(d=>({...d,[pnlDetFecha]:(data&&data.detalle_ops)||[]}));
+    }).catch(()=>{ if(vivo) setDetOps(d=>({...d,[pnlDetFecha]:[]})); });
+    return ()=>{ vivo=false; };
+  },[pnlDetFecha]);
 
   const Card2=({label,val,color,sub})=>(
     <div style={{background:"#0f1623",border:`1px solid ${color}22`,borderRadius:12,padding:"14px 16px",flex:"1 1 140px"}}>
@@ -286,7 +296,8 @@ function PantallaPnl({pnlData}) {
   const totalInterm=pnlData.reduce((s,r)=>s+(r.intermediacion||0),0);
   const totalFee=pnlData.reduce((s,r)=>s+(r.fee_total||0),0);
   const totalPos=pnlData.reduce((s,r)=>s+(r.posicion||0),0);
-  const detalle=pnlDetFecha?pnlData.find(r=>r.fecha===pnlDetFecha):null;
+  const detalleBase=pnlDetFecha?pnlData.find(r=>r.fecha===pnlDetFecha):null;
+  const detalle=detalleBase?{...detalleBase,detalle_ops:detalleBase.detalle_ops||detOps[pnlDetFecha]}:null;
 
   return (
     <div style={{padding:"20px 16px",maxWidth:900,margin:"0 auto"}}>
@@ -4368,7 +4379,8 @@ function AppInterna({ usuario }) {
         if (sociosData) setSocios(sociosData);
         const {data:aportesData} = await SB.from("aportes_capital").select("*").order("fecha",{ascending:false});
         if (aportesData) setAportes(aportesData);
-        const {data:pnlRows} = await SB.from("pnl_diario").select("*").order("fecha",{ascending:false});
+        // Sin detalle_ops ni inventario_cierre (JSON pesado por día): el detalle se pide solo al abrir un día en P&L
+        const {data:pnlRows} = await SB.from("pnl_diario").select(PNL_COLS_LIVIANAS).order("fecha",{ascending:false});
         if (pnlRows) setPnlData(pnlRows);
         const {data:recaudRows} = await SB.from("recaudadora_transferencias").select("*").order("fecha",{ascending:false});
         if (recaudRows) setRecaudTransf(recaudRows);
