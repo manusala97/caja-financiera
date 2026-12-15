@@ -5642,6 +5642,7 @@ function AppInterna({ usuario }) {
     if(cargando||cuponesHechoRef.current) return;
     cuponesHechoRef.current = true;
     sincronizarCupones(SB, SB_KEY).then(r=>{
+      console.info("[cupones] sincronización:", r);   // diagnóstico: cuántos movimientos inserta/actualiza/borra en cada apertura
       if(r===null) cuponesHechoRef.current = false;   // sin sesión o sin configurar: se reintenta al volver a cargar
       if(r&&r.faltan.length) notify("Control de cupones: no encuentro la CC "+r.faltan.join(" ni ")+". Creala con ese nombre.",false);
     }).catch(e=>notify("Control de cupones: "+e.message,false));
