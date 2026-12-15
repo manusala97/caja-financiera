@@ -2192,16 +2192,26 @@ function PantallaAnalisis({rolUsuario="operador"}) {
   const [sliderMin, setSliderMin] = useState(0);
   const [sliderMax, setSliderMax] = useState(100);
 
-  useEffect(() => { cargar(filtroDesde, filtroHasta); }, [filtroDesde, filtroHasta]);
+  // Los datos se bajan UNA sola vez al entrar a la pantalla. Cambiar las fechas del filtro solo recalcula en memoria.
+  const datosRef = useRef(null);
+  const [versionDatos, setVersionDatos] = useState(0);
+  useEffect(() => { bajarDatos(); }, []);
+  useEffect(() => {
+    if (!datosRef.current) return;
+    const d = datosRef.current;
+    try {
+      setResultado(correrCPP(d.ops, d.cierres, [], d.movsCC, d.diferidos, filtroDesde, filtroHasta, d.recaud));
+      setError("");
+    } catch (e) { setError("Error al calcular: " + e.message); }
+  }, [filtroDesde, filtroHasta, versionDatos]);
 
-  async function cargar(desde, hasta) {
+  async function bajarDatos() {
     setCargando(true); setError("");
     try {
-      const [{ data: opsRaw }, { data: cierres }, { data: dias }, { data: movsCC }, { data: diferidosData }, { data: recaudData }] = await Promise.all([
+      const [{ data: opsRaw }, { data: cierres }, { data: movsCC }, { data: diferidosData }, { data: recaudData }] = await Promise.all([
         SB.from("operaciones").select("*").order("fecha", { ascending: true }).order("hora", { ascending: true }),
         SB.from("cierres").select("*").order("fecha", { ascending: true }),
-        SB.from("dias").select("*").order("id", { ascending: true }),
-        SB.from("movimientos_cc").select("*").order("id",{ascending:true}).limit(50000),
+        SB.from("movimientos_cc").select("id,cliente_id,fecha,hora,tipo,moneda,monto").order("id",{ascending:true}).limit(50000),
         SB.from("diferidos").select("*"),
         SB.from("recaudadora_transferencias").select("*").order("fecha",{ascending:true}),
       ]);
@@ -2215,13 +2225,18 @@ function PantallaAnalisis({rolUsuario="operador"}) {
         hora: o.hora || o.datos?.hora,
         tipo: o.tipo
       })).filter(o => o.fecha);
-      setResultado(correrCPP(ops, cierres, dias || [], movsCC || [], diferidosData || [], desde || filtroDesde, hasta || filtroHasta, recaudData || []));
+      datosRef.current = { ops, cierres, movsCC: movsCC || [], diferidos: diferidosData || [], recaud: recaudData || [] };
+      setVersionDatos(v => v + 1);
     } catch (e) { setError("Error al cargar: " + e.message); }
     setCargando(false);
   }
 
   function correrCPP(ops, cierres, dias, movsCC, diferidos, fechaDesde, fechaHasta, recaudTransf=[]) {
-    const FECHA_CORTE = fechaDesde || "2026-04-14";
+    // FECHA_CORTE = inicio del período que se MUESTRA. El costo promedio (CPP) arranca siempre desde el inicio
+    // del historial (INICIO_CPP): así el stock y el precio previos entran en el costo aunque mires solo un mes.
+    const INICIO_CPP = "2026-04-14";
+    const FECHA_CORTE = fechaDesde || INICIO_CPP;
+    const INICIO_MOTOR = FECHA_CORTE < INICIO_CPP ? FECHA_CORTE : INICIO_CPP;
 
     // ── Punto de arranque ──────────────────────────────────────────────────
     // Arrancamos desde cero — el CPP se construye solo desde las compras reales
@@ -2250,11 +2265,11 @@ function PantallaAnalisis({rolUsuario="operador"}) {
 
     // ── Estado por moneda ──────────────────────────────────────────────────
     const estado = {
-      USD:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {} },
-      USDT: { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {} },
-      EUR:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {} },
-      BRL:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {} },
-      GBP:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {} },
+      USD:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {}, sinCosto: {n:0,monto:0}, excedeStock: {n:0,monto:0} },
+      USDT: { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {}, sinCosto: {n:0,monto:0}, excedeStock: {n:0,monto:0} },
+      EUR:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {}, sinCosto: {n:0,monto:0}, excedeStock: {n:0,monto:0} },
+      BRL:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {}, sinCosto: {n:0,monto:0}, excedeStock: {n:0,monto:0} },
+      GBP:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {}, sinCosto: {n:0,monto:0}, excedeStock: {n:0,monto:0} },
     };
 
     const procesarOp = (monedaKey, monto, cotizOp, esCompra, fecha, hora, cliente, blueRef) => {
@@ -2263,6 +2278,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       const cppAntes = e.cpp;
       let gananciaOp = null;
       let ganVsMercado = null;
+      const enPeriodo = fecha >= FECHA_CORTE;   // antes del período el motor solo actualiza stock y costo
 
       if (esCompra) {
         const nuevoTotal = e.costoBruto + monto * cotizOp;
@@ -2275,7 +2291,11 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       } else {
         if (e.cpp > 0) {
           gananciaOp = (cotizOp - e.cpp) * monto;
-          e.ganReal += gananciaOp;
+          if (enPeriodo) e.ganReal += gananciaOp;
+        }
+        if (enPeriodo) {
+          if (!(e.cpp > 0)) { e.sinCosto.n++; e.sinCosto.monto += monto; }          // venta sin costo previo: no suma ganancia
+          else if (monto > e.stock + 0.01) { e.excedeStock.n++; e.excedeStock.monto += monto - e.stock; }
         }
         e.stock = Math.max(0, e.stock - monto);
         e.costoBruto = e.stock * e.cpp;
@@ -2283,6 +2303,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
         if (blueRef > 0) ganVsMercado = (cotizOp - blueRef) * monto;
       }
 
+      if (!enPeriodo) return;
       const entry = { fecha, hora, tipo: esCompra ? "compra" : "venta", monto, cotizOp, cppAntes, cppDespues: e.cpp, gananciaOp, ganVsMercado, stockDespues: e.stock, blueRef, cliente };
       e.historial.push(entry);
 
@@ -2295,16 +2316,17 @@ function PantallaAnalisis({rolUsuario="operador"}) {
 
     // ── Filtrar y procesar ops ─────────────────────────────────────────────
     const FECHA_HASTA = fechaHasta || "9999-12-31";
+    const opsExcluidas = [];   // ops descartadas por cotización claramente errónea (se informan en pantalla)
     const opsValidas = ops.filter(o => {
-      if (o.fecha < FECHA_CORTE || o.fecha > FECHA_HASTA) return false;
+      if (o.fecha < INICIO_MOTOR || o.fecha > FECHA_HASTA) return false;
       if (o.tipo !== "compra" && o.tipo !== "venta") return false;
       // Ignorar ops con cotización claramente errónea
       const cotiz = parse(o.cotizacion);
-      if (cotiz > 100000) return false; // cotización absurda
+      if (cotiz > 100000) { opsExcluidas.push(o); return false; } // cotización absurda
       // Ignorar ARS/USD (venta de ARS contra USD — caso mal cargado)
-      if (o.moneda === "ARS" && o.moneda2 === "USD" && parse(o.monto2) > 10000) return false;
+      if (o.moneda === "ARS" && o.moneda2 === "USD" && parse(o.monto2) > 10000) { opsExcluidas.push(o); return false; }
       // Ignorar USDT/USD con cotización > 1.20 (error histórico — era ARS)
-      if ((o.moneda === "USDT" && o.moneda2 === "USD") && cotiz > 1.20) return false;
+      if ((o.moneda === "USDT" && o.moneda2 === "USD") && cotiz > 1.20) { opsExcluidas.push(o); return false; }
       return true;
     });
 
@@ -2403,6 +2425,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
 
     return {
       // Compatibilidad con código existente
+      opsExcluidas: opsExcluidas.filter(o => o.fecha >= FECHA_CORTE).map(o => ({ fecha:o.fecha, hora:o.hora, moneda:o.moneda, moneda2:o.moneda2, monto:o.monto, cotizacion:o.cotizacion })),
       stockUSD: estado.USD.stock,
       cpp: estado.USD.cpp,
       gananciaRealizada: estado.USD.ganReal,
@@ -2799,6 +2822,27 @@ function PantallaAnalisis({rolUsuario="operador"}) {
         ))}
       </div>
 
+      {tabAnalisis==="spread"&&resultado&&(()=>{
+        const av=[];
+        Object.entries(resultado.monedas||{}).forEach(([k,m])=>{
+          if(m.sinCosto?.n>0) av.push(k+": "+m.sinCosto.n+" venta(s) sin costo previo ("+fmtN(Math.round(m.sinCosto.monto),0)+" "+k+"): no suman ganancia.");
+          if(m.excedeStock?.n>0) av.push(k+": "+m.excedeStock.n+" venta(s) por encima del stock (faltan "+fmtN(Math.round(m.excedeStock.monto),0)+" "+k+"): revisá compras sin cargar.");
+        });
+        if(resultado.opsExcluidas?.length>0) av.push(resultado.opsExcluidas.length+" operación(es) excluida(s) por cotización fuera de rango.");
+        return (
+          <div style={{marginBottom:14}}>
+            <div style={{fontSize:10,color:"#64748b",marginBottom:av.length?8:0}}>
+              El costo promedio (CPP) se calcula desde el 14/04 con todo el stock y precio previos; las fechas solo recortan el período que ves.
+            </div>
+            {av.length>0&&(
+              <div style={{padding:"10px 12px",borderRadius:8,border:"1px solid #f59e0b55",background:"rgba(245,158,11,0.07)",fontSize:11,color:"#fbbf24",lineHeight:1.6}}>
+                <div style={{fontWeight:700,marginBottom:2}}>⚠ Revisá estos datos</div>
+                {av.map((t,i)=><div key={i}>• {t}</div>)}
+              </div>
+            )}
+          </div>
+        );
+      })()}
          {tabAnalisis==="spread"&&resultado&&<PantallaCppDashboard resultado={resultado} fmtN={fmtN} colorGan={colorGan}/>}
 
 
