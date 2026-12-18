@@ -2235,7 +2235,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
   function correrCPP(ops, cierres, dias, movsCC, diferidos, fechaDesde, fechaHasta, recaudTransf=[]) {
     // FECHA_CORTE = inicio del período que se MUESTRA. El costo promedio (CPP) arranca siempre desde el inicio
     // del historial (INICIO_CPP): así el stock y el precio previos entran en el costo aunque mires solo un mes.
-    const INICIO_CPP = "2026-04-14";
+    const INICIO_CPP = "2026-07-01";
     const FECHA_CORTE = fechaDesde || INICIO_CPP;
     const INICIO_MOTOR = FECHA_CORTE < INICIO_CPP ? FECHA_CORTE : INICIO_CPP;
 
