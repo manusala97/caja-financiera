@@ -425,6 +425,7 @@ function PantallaCppDashboard({resultado, fmtN, colorGan}) {
               grupos[key].ops      += 1;
             } else {
               grupos[key].compras += h.monto||0;
+              grupos[key].ganancia += h.gananciaOp||0;   // ganancia por cobertura de ventas en corto
             }
             if(!grupos[key].dias.includes(h.fecha)) grupos[key].dias.push(h.fecha);
           });
@@ -468,7 +469,7 @@ function PantallaCppDashboard({resultado, fmtN, colorGan}) {
         // Mes actual para objetivo
         const hoyStr = new Date().toISOString().split("T")[0];
         const mesActual = hoyStr.slice(0,7);
-        const ganMesARS = histUSD.filter(h=>h.tipo==="venta"&&h.fecha.startsWith(mesActual)).reduce((s,h)=>s+(h.gananciaOp||0),0);
+        const ganMesARS = histUSD.filter(h=>h.fecha.startsWith(mesActual)).reduce((s,h)=>s+(h.gananciaOp||0),0);
         const blueRef = resultado.blueActual || 1500;
         const ganMesUSD = ganMesARS / blueRef;
         const diasMes = new Date(new Date().getFullYear(), new Date().getMonth()+1, 0).getDate();
@@ -2272,6 +2273,8 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       GBP:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {}, sinCosto: {n:0,monto:0}, excedeStock: {n:0,monto:0} },
     };
 
+    Object.values(estado).forEach(e => { e.corto = { monto: 0, costo: 0 }; });   // ventas en corto abiertas (vendido sin stock, pendiente de cubrir)
+
     const procesarOp = (monedaKey, monto, cotizOp, esCompra, fecha, hora, cliente, blueRef) => {
       const e = estado[monedaKey];
       if (!monto || !cotizOp) return;
@@ -2281,23 +2284,43 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       const enPeriodo = fecha >= FECHA_CORTE;   // antes del período el motor solo actualiza stock y costo
 
       if (esCompra) {
-        const nuevoTotal = e.costoBruto + monto * cotizOp;
-        const nuevoStock = e.stock + monto;
-        e.cpp = nuevoStock > 0 ? nuevoTotal / nuevoStock : cotizOp;
-        e.costoBruto = nuevoTotal;
-        e.stock = nuevoStock;
+        // Si hay ventas en corto abiertas (vendí sin stock), esta compra las cubre primero:
+        // la ganancia es (precio de venta − precio de esta compra), como si hubiese tenido stock antes de vender.
+        let cubierto = 0;
+        if (e.corto.monto > 0.0001) {
+          cubierto = Math.min(monto, e.corto.monto);
+          const precioVta = e.corto.costo / e.corto.monto;
+          const gCob = (precioVta - cotizOp) * cubierto;
+          e.corto.costo -= precioVta * cubierto;
+          e.corto.monto -= cubierto;
+          if (e.corto.monto < 0.0001) { e.corto.monto = 0; e.corto.costo = 0; }
+          gananciaOp = gCob;
+          if (enPeriodo) e.ganReal += gCob;
+        }
+        const resto = monto - cubierto;
+        if (resto > 0.0001) {
+          const nuevoTotal = e.costoBruto + resto * cotizOp;
+          const nuevoStock = e.stock + resto;
+          e.cpp = nuevoStock > 0 ? nuevoTotal / nuevoStock : cotizOp;
+          e.costoBruto = nuevoTotal;
+          e.stock = nuevoStock;
+        }
         // Ganancia vs mercado en compra: pagué menos que el mercado
         if (blueRef > 0) ganVsMercado = (blueRef - cotizOp) * monto;
       } else {
-        if (e.cpp > 0) {
-          gananciaOp = (cotizOp - e.cpp) * monto;
+        // Parte que sale de stock con costo conocido; el resto se vende en corto (se cubre con compras futuras)
+        const deStock = e.cpp > 0 ? Math.min(monto, e.stock) : 0;
+        const enCorto = monto - deStock;
+        if (deStock > 0) {
+          gananciaOp = (cotizOp - e.cpp) * deStock;
           if (enPeriodo) e.ganReal += gananciaOp;
         }
-        if (enPeriodo) {
-          if (!(e.cpp > 0)) { e.sinCosto.n++; e.sinCosto.monto += monto; }          // venta sin costo previo: no suma ganancia
-          else if (monto > e.stock + 0.01) { e.excedeStock.n++; e.excedeStock.monto += monto - e.stock; }
+        if (enCorto > 0.0001) {
+          e.corto.monto += enCorto;
+          e.corto.costo += enCorto * cotizOp;
+          if (enPeriodo) { e.excedeStock.n++; e.excedeStock.monto += enCorto; }
         }
-        e.stock = Math.max(0, e.stock - monto);
+        e.stock = Math.max(0, e.stock - deStock);
         e.costoBruto = e.stock * e.cpp;
         // Ganancia vs mercado en venta: vendí más que el mercado
         if (blueRef > 0) ganVsMercado = (cotizOp - blueRef) * monto;
@@ -2309,7 +2332,8 @@ function PantallaAnalisis({rolUsuario="operador"}) {
 
       if (!e.resumenDias[fecha]) e.resumenDias[fecha] = { fecha, compras: 0, ventas: 0, ganancia: 0, ganVsMercado: 0, cppFinal: 0, stockFinal: 0, blueRef: 0 };
       const d = e.resumenDias[fecha];
-      if (esCompra) { d.compras += monto; } else { d.ventas += monto; d.ganancia += gananciaOp || 0; }
+      if (esCompra) { d.compras += monto; } else { d.ventas += monto; }
+      d.ganancia += gananciaOp || 0;
       if (ganVsMercado !== null) d.ganVsMercado += ganVsMercado;
       d.cppFinal = e.cpp; d.stockFinal = e.stock; d.blueRef = blueRef || d.blueRef;
     };
@@ -2825,8 +2849,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       {tabAnalisis==="spread"&&resultado&&(()=>{
         const av=[];
         Object.entries(resultado.monedas||{}).forEach(([k,m])=>{
-          if(m.sinCosto?.n>0) av.push(k+": "+m.sinCosto.n+" venta(s) sin costo previo ("+fmtN(Math.round(m.sinCosto.monto),0)+" "+k+"): no suman ganancia.");
-          if(m.excedeStock?.n>0) av.push(k+": "+m.excedeStock.n+" venta(s) por encima del stock (faltan "+fmtN(Math.round(m.excedeStock.monto),0)+" "+k+"): revisá compras sin cargar.");
+          if(m.corto?.monto>0.5) av.push(k+": "+fmtN(Math.round(m.corto.monto),0)+" "+k+" vendidos sin stock todavía sin cubrir con una compra (su ganancia se cuenta cuando compres). Si es stock de arranque, no es un error.");
         });
         if(resultado.opsExcluidas?.length>0) av.push(resultado.opsExcluidas.length+" operación(es) excluida(s) por cotización fuera de rango.");
         return (
