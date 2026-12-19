@@ -5533,6 +5533,7 @@ function AppInterna({ usuario }) {
     {id:"posicion",   label:"Posición",       c:"#e879f9",  grupo:"Patrimonio"},
     {id:"analisis",   label:"Análisis CPP",   c:"#f59e0b",  grupo:"Patrimonio"},
     {id:"fx",         label:"Exposición FX",  c:"#38bdf8",  grupo:"Patrimonio"},
+    {id:"riesgo",     label:"Riesgo",         c:"#f87171",  grupo:"Patrimonio"},
     {id:"cierre",     label:cajaCerrada?"🔒 Cerrado":"Cierre", c:"#94a3b8", grupo:"Patrimonio"},
   ].filter(p=>rolUsuario==="admin"||p.id!=="cierre");
 
@@ -10443,6 +10444,135 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
         })()}
 
         {pant==="analisis"&&<PantallaAnalisis rolUsuario={rolUsuario}/>}
+
+        {pant==="riesgo"&&(()=>{
+          // ── Riesgo · foto del patrimonio: dónde está la plata (caja, CC, cheques) ──
+          const cotiz = parse(ultimoCierre?.cotiz_blue?.venta) || parse(ultimoCierre?.cotiz_blue?.compra) || parse(ultimoCierre?.cotizaciones?.ARS) || 0;
+          const cruce = (id)=> (id==="USD"||id==="USDT") ? 1 : id==="ARS" ? (cotiz>0?1/cotiz:0) : (parse(ultimoCierre?.cotizaciones?.[id])||0);
+          const aUSD = (id,v)=> (v||0)*cruce(id);
+          const hoy = new Date().toLocaleDateString("sv-SE");
+          const pct = (v,b)=> b!==0 ? (v/Math.abs(b))*100 : 0;
+          const usd0 = (v)=> (v<0?"-":"")+"USD "+fmt(Math.round(Math.abs(v)));
+
+          // caja
+          const cajaFilas = MONEDAS.map(m=>({m, v:saldos[m.id]||0, usd:aUSD(m.id,saldos[m.id]||0)})).filter(x=>Math.abs(x.v)>0.005);
+          const cajaARS_usd = aUSD("ARS", saldos.ARS||0);
+          const cajaTotal = cajaFilas.reduce((a,x)=>a+x.usd,0);
+          const cajaDivisas = cajaTotal - cajaARS_usd;
+
+          // cuentas corrientes (por cliente y moneda: + nos deben, − les debemos)
+          let ccNosDeben=0, ccMorosos=0, ccLesDebemos=0;
+          clientes.forEach(c=>{ const sc=saldoCC(c); MONEDAS.forEach(m=>{ const u=aUSD(m.id, sc[m.id]||0); if(u>0){ if(c.moroso) ccMorosos+=u; else ccNosDeben+=u; } else ccLesDebemos+=u; }); });
+
+          // cheques en cartera
+          const pend = diferidos.filter(d=>!d.cobrado);
+          const valorCh = (d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0 ? d.nominal*(1-te/100) : (d.mFinal||d.nominal); };
+          const chs = pend.map(d=>{ const fv=d.fechaAcr||d.fechaCobro||""; const dias=fv?diasEntre(hoy,fv):0; const v=valorCh(d); return {d, v, usd:aUSD("ARS",v), dias, fv, cli:(d.cliente||"").trim()||"Sin cliente"}; });
+          const chARS = chs.reduce((a,x)=>a+x.v,0);
+          const chUSD = chs.reduce((a,x)=>a+x.usd,0);
+          const plazoProm = chARS>0 ? chs.reduce((a,x)=>a+x.dias*x.v,0)/chARS : 0;
+          const tramos = [{l:"Hasta 7 días",max:7,c:"#34d399"},{l:"8 a 30 días",max:30,c:"#f59e0b"},{l:"31 a 60 días",max:60,c:"#fb923c"},{l:"Más de 60 días",max:99999,c:"#f87171"}].map(t=>({...t,n:0,v:0,usd:0}));
+          chs.forEach(x=>{ const t=tramos.find(t=>x.dias<=t.max); t.n++; t.v+=x.v; t.usd+=x.usd; });
+          const porCli = {};
+          chs.forEach(x=>{ const o=porCli[x.cli]||(porCli[x.cli]={cli:x.cli,n:0,v:0,usd:0,prox:"9999",ult:""}); o.n++; o.v+=x.v; o.usd+=x.usd; if(x.fv){ if(x.fv<o.prox)o.prox=x.fv; if(x.fv>o.ult)o.ult=x.fv; } });
+          const clis = Object.values(porCli).sort((a,b)=>b.v-a.v);
+
+          // patrimonio
+          const activos = Math.max(0,cajaTotal) + ccNosDeben + ccMorosos + chUSD;
+          const patrimonio = activos + ccLesDebemos + Math.min(0,cajaTotal);
+          const pesosUSD = Math.max(0,cajaARS_usd) + chUSD;   // pesos "puros": caja ARS + cheques (en pesos)
+          const segs = [
+            {l:"Divisas en caja", v:Math.max(0,cajaDivisas), c:"#34d399"},
+            {l:"Pesos en caja", v:Math.max(0,cajaARS_usd), c:"#f59e0b"},
+            {l:"CC: nos deben", v:ccNosDeben, c:"#60a5fa"},
+            {l:"CC: morosos", v:ccMorosos, c:"#a78bfa"},
+            {l:"Cheques en cartera", v:chUSD, c:"#f87171"},
+          ];
+          const kpi=(t,val,sub,color)=>(
+            <div style={{...S.card,padding:"12px 14px",marginBottom:0}}>
+              <div style={{fontSize:9,letterSpacing:1.4,color:"#6b8aad",fontWeight:700,textTransform:"uppercase"}}>{t}</div>
+              <div style={{fontSize:20,fontWeight:800,color:color||"#e8edf5",fontFamily:"'JetBrains Mono','Fira Mono',monospace",marginTop:3}}>{val}</div>
+              <div style={{fontSize:10,color:"#4b6585",marginTop:2}}>{sub}</div>
+            </div>
+          );
+          return (
+            <div>
+              <div style={{marginBottom:16}}>
+                <div style={{fontSize:10,letterSpacing:3,color:"#f87171",marginBottom:3}}>RIESGO</div>
+                <div style={{fontSize:12,color:"#6b8aad"}}>Dónde está la plata hoy: caja, cuentas corrientes y cheques · valuado al blue ${Math.round(cotiz)} · última foto: {ultimoCierre?.fecha||"—"} (saldos actuales)</div>
+              </div>
+
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginBottom:16}}>
+                {kpi("Patrimonio estimado",usd0(patrimonio),"caja + CC netas + cheques","#38bdf8")}
+                {kpi("Cheques / patrimonio",pct(chUSD,patrimonio).toFixed(1)+"%",chs.length+" cheques · "+usd0(chUSD),"#f87171")}
+                {kpi("Pesos / patrimonio",pct(pesosUSD,patrimonio).toFixed(1)+"%","caja ARS + cheques · "+usd0(pesosUSD),"#f59e0b")}
+                {kpi("Plazo medio de cobro",Math.round(plazoProm)+" días","promedio ponderado por monto","#a78bfa")}
+              </div>
+
+              {/* Composición */}
+              <div style={{...S.card,marginBottom:16}}>
+                <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:10}}>Composición de los activos · {usd0(activos)}</div>
+                <div style={{display:"flex",height:22,borderRadius:6,overflow:"hidden",background:"#0b1322",marginBottom:10}}>
+                  {segs.filter(x=>x.v>0).map(x=>(<div key={x.l} title={x.l+": "+usd0(x.v)} style={{width:pct(x.v,activos)+"%",background:x.c}}/>))}
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:"6px 16px"}}>
+                  {segs.map(x=>(
+                    <div key={x.l} style={{display:"flex",alignItems:"center",gap:8,fontSize:11,color:"#c9d6e6"}}>
+                      <span style={{width:9,height:9,borderRadius:2,background:x.c,flexShrink:0}}/>
+                      <span style={{flex:1}}>{x.l}</span>
+                      <span style={{fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:"#e8edf5"}}>{usd0(x.v)}</span>
+                      <span style={{width:42,textAlign:"right",color:"#6b8aad"}}>{pct(x.v,activos).toFixed(0)}%</span>
+                    </div>
+                  ))}
+                </div>
+                {ccLesDebemos<0&&<div style={{marginTop:10,fontSize:11,color:"#a8c0d6"}}>Pasivo: les debemos a clientes <span style={{color:"#f87171",fontWeight:700}}>{usd0(ccLesDebemos)}</span> (ya descontado del patrimonio).</div>}
+                {cajaFilas.length>0&&<div style={{marginTop:8,fontSize:10,color:"#4b6585"}}>Caja por moneda: {cajaFilas.map(x=>x.m.id+" "+fmt(Math.round(x.v))).join(" · ")}</div>}
+              </div>
+
+              {/* Cheques por vencimiento */}
+              <div style={{...S.card,marginBottom:16}}>
+                <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:10}}>Cheques por vencimiento</div>
+                {chs.length===0&&<div style={{fontSize:12,color:"#64748b"}}>Sin cheques pendientes.</div>}
+                {tramos.filter(t=>t.n>0).map(t=>(
+                  <div key={t.l} style={{display:"grid",gridTemplateColumns:"110px 1fr 120px 60px",alignItems:"center",gap:10,padding:"5px 0"}}>
+                    <div style={{fontSize:11,color:"#c9d6e6"}}>{t.l} <span style={{color:"#4b6585"}}>· {t.n}</span></div>
+                    <div style={{height:8,background:"#0b1322",borderRadius:4,overflow:"hidden"}}><div style={{width:pct(t.v,chARS)+"%",height:"100%",background:t.c}}/></div>
+                    <div style={{fontSize:11,textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:"#e8edf5"}}>${fmt(Math.round(t.v))}</div>
+                    <div style={{fontSize:10,textAlign:"right",color:"#6b8aad"}}>{pct(t.v,chARS).toFixed(0)}%</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Concentración por cliente */}
+              <div style={{...S.card,marginBottom:16}}>
+                <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:4}}>Concentración por cliente</div>
+                {clis.length>0&&<div style={{fontSize:10,color:"#4b6585",marginBottom:10}}>El mayor cliente es el {pct(clis[0].v,chARS).toFixed(0)}% de la cartera de cheques y el {pct(clis[0].usd,patrimonio).toFixed(1)}% del patrimonio · los 3 mayores suman {pct(clis.slice(0,3).reduce((a,x)=>a+x.v,0),chARS).toFixed(0)}% de los cheques.</div>}
+                <div style={{overflowX:"auto"}}>
+                  <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+                    <thead><tr style={{color:"#6b8aad",textAlign:"right"}}>
+                      {["Cliente","Cheques","Valor ARS","≈ USD","% cartera","% patrimonio","Primer vto.","Último vto."].map((h,i)=>(<th key={h} style={{padding:"5px 8px",fontWeight:700,fontSize:9,letterSpacing:1,textTransform:"uppercase",textAlign:i===0?"left":"right",whiteSpace:"nowrap"}}>{h}</th>))}
+                    </tr></thead>
+                    <tbody>
+                      {clis.slice(0,15).map(o=>(
+                        <tr key={o.cli} style={{borderTop:"1px solid rgba(99,160,255,0.07)",color:"#c9d6e6"}}>
+                          <td style={{padding:"6px 8px"}}>{o.cli}</td>
+                          <td style={{padding:"6px 8px",textAlign:"right"}}>{o.n}</td>
+                          <td style={{padding:"6px 8px",textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>${fmt(Math.round(o.v))}</td>
+                          <td style={{padding:"6px 8px",textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{fmt(Math.round(o.usd))}</td>
+                          <td style={{padding:"6px 8px",textAlign:"right"}}>{pct(o.v,chARS).toFixed(1)}%</td>
+                          <td style={{padding:"6px 8px",textAlign:"right"}}>{pct(o.usd,patrimonio).toFixed(1)}%</td>
+                          <td style={{padding:"6px 8px",textAlign:"right",color:"#6b8aad"}}>{o.prox!=="9999"?o.prox:"—"}</td>
+                          <td style={{padding:"6px 8px",textAlign:"right",color:"#6b8aad"}}>{o.ult||"—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {clis.length>15&&<div style={{fontSize:10,color:"#4b6585",marginTop:6}}>y {clis.length-15} clientes más, de menor monto.</div>}
+              </div>
+            </div>
+          );
+        })()}
 
         {pant==="fx"&&(()=>{
           // ── datos base ────────────────────────────────────────────────────
