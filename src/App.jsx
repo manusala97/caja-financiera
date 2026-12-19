@@ -2855,7 +2855,7 @@ function PantallaAnalisis({rolUsuario="operador"}) {
         return (
           <div style={{marginBottom:14}}>
             <div style={{fontSize:10,color:"#64748b",marginBottom:av.length?8:0}}>
-              El costo promedio (CPP) se calcula desde el 14/04 con todo el stock y precio previos; las fechas solo recortan el período que ves.
+              El costo promedio (CPP) se calcula desde el 01/07 (stock arranca en cero) con todo el stock y precio previos; las fechas solo recortan el período que ves.
             </div>
             {av.length>0&&(
               <div style={{padding:"10px 12px",borderRadius:8,border:"1px solid #f59e0b55",background:"rgba(245,158,11,0.07)",fontSize:11,color:"#fbbf24",lineHeight:1.6}}>
