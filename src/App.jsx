@@ -2273,7 +2273,14 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       GBP:  { stock: 0, cpp: 0, costoBruto: 0, ganReal: 0, historial: [], resumenDias: {}, sinCosto: {n:0,monto:0}, excedeStock: {n:0,monto:0} },
     };
 
-    Object.values(estado).forEach(e => { e.corto = { monto: 0, costo: 0 }; });   // ventas en corto abiertas (vendido sin stock, pendiente de cubrir)
+    const VENTANA_CORTO_DIAS = 4;   // una venta sin stock solo se empareja con compras de hasta 4 dias despues (vie -> lun entra)
+    Object.values(estado).forEach(e => { e.corto = { monto: 0, costo: 0 }; e.lotes = []; e.vencido = { n: 0, monto: 0 }; });
+    const recalcCorto = (e) => { e.corto.monto = e.lotes.reduce((a,l)=>a+l.monto,0); e.corto.costo = e.lotes.reduce((a,l)=>a+l.monto*l.precio,0); };
+    const vencerLotes = (e, fecha) => {   // ventas sin stock que quedaron sin cubrir mas alla de la ventana: stock de otro origen, no se inventa ganancia
+      const keep = [];
+      e.lotes.forEach(l => { if (diasEntre(l.fecha, fecha) > VENTANA_CORTO_DIAS) { e.vencido.n++; e.vencido.monto += l.monto; } else keep.push(l); });
+      e.lotes = keep; recalcCorto(e);
+    };   // ventas en corto abiertas (vendido sin stock, pendiente de cubrir)
 
     const procesarOp = (monedaKey, monto, cotizOp, esCompra, fecha, hora, cliente, blueRef) => {
       const e = estado[monedaKey];
@@ -2287,13 +2294,18 @@ function PantallaAnalisis({rolUsuario="operador"}) {
         // Si hay ventas en corto abiertas (vendí sin stock), esta compra las cubre primero:
         // la ganancia es (precio de venta − precio de esta compra), como si hubiese tenido stock antes de vender.
         let cubierto = 0;
-        if (e.corto.monto > 0.0001) {
-          cubierto = Math.min(monto, e.corto.monto);
-          const precioVta = e.corto.costo / e.corto.monto;
-          const gCob = (precioVta - cotizOp) * cubierto;
-          e.corto.costo -= precioVta * cubierto;
-          e.corto.monto -= cubierto;
-          if (e.corto.monto < 0.0001) { e.corto.monto = 0; e.corto.costo = 0; }
+        vencerLotes(e, fecha);
+        if (e.lotes.length) {
+          let gCob = 0, falta = monto;
+          while (falta > 0.0001 && e.lotes.length) {
+            const l = e.lotes[0];
+            const t = Math.min(falta, l.monto);
+            gCob += (l.precio - cotizOp) * t;
+            l.monto -= t; falta -= t;
+            if (l.monto < 0.0001) e.lotes.shift();
+          }
+          cubierto = monto - falta;
+          recalcCorto(e);
           gananciaOp = gCob;
           if (enPeriodo) e.ganReal += gCob;
         }
@@ -2316,8 +2328,8 @@ function PantallaAnalisis({rolUsuario="operador"}) {
           if (enPeriodo) e.ganReal += gananciaOp;
         }
         if (enCorto > 0.0001) {
-          e.corto.monto += enCorto;
-          e.corto.costo += enCorto * cotizOp;
+          e.lotes.push({ fecha, monto: enCorto, precio: cotizOp });
+          recalcCorto(e);
           if (enPeriodo) { e.excedeStock.n++; e.excedeStock.monto += enCorto; }
         }
         e.stock = Math.max(0, e.stock - deStock);
@@ -2849,7 +2861,8 @@ function PantallaAnalisis({rolUsuario="operador"}) {
       {tabAnalisis==="spread"&&resultado&&(()=>{
         const av=[];
         Object.entries(resultado.monedas||{}).forEach(([k,m])=>{
-          if(m.corto?.monto>0.5) av.push(k+": "+fmtN(Math.round(m.corto.monto),0)+" "+k+" vendidos sin stock todavía sin cubrir con una compra (su ganancia se cuenta cuando compres). Si es stock de arranque, no es un error.");
+          if(m.vencido?.monto>0.5) av.push(k+": "+fmtN(Math.round(m.vencido.monto),0)+" "+k+" vendidos sin stock y sin compra dentro de los 4 días siguientes: se tomaron como stock de otro origen (cheques, transferencias, CC) y no suman ganancia.");
+          if(m.corto?.monto>0.5) av.push(k+": "+fmtN(Math.round(m.corto.monto),0)+" "+k+" vendidos sin stock, esperando una compra que los cubra (su ganancia se cuenta cuando compres).");
         });
         if(resultado.opsExcluidas?.length>0) av.push(resultado.opsExcluidas.length+" operación(es) excluida(s) por cotización fuera de rango.");
         return (
