@@ -10501,6 +10501,26 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           const totalDolar = posNeta.filter(x=>x.m.id==="USD"||x.m.id==="USDT").reduce((s,x)=>s+x.usdBase,0);
           const totalARS_usd = expARSusd;
 
+          // ── ARS por liquidez: qué parte de la exposición es gestionable hoy y cuál está "trabajando" en cheques ──
+          const hoyFX = new Date().toLocaleDateString("sv-SE");
+          const arsCaja = saldos.ARS||0;
+          const ccARS = clientes.map(c=>({c, s: saldoCC(c).ARS||0}));
+          const arsNosDeben = ccARS.filter(x=>x.s>0&&!x.c.moroso).reduce((a,x)=>a+x.s,0);
+          const arsMorosos  = ccARS.filter(x=>x.s>0&&x.c.moroso).reduce((a,x)=>a+x.s,0);
+          const arsLesDebemos = ccARS.filter(x=>x.s<0).reduce((a,x)=>a+x.s,0);   // negativo: pasivo en ARS
+          const valorCheque = (d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0 ? d.nominal*(1-te/100) : (d.mFinal||d.nominal); };
+          const tramosCh = [{l:"Hasta 7 días",max:7},{l:"8 a 30 días",max:30},{l:"31 a 60 días",max:60},{l:"Más de 60 días",max:99999}].map(t=>({...t,monto:0,n:0}));
+          difPendFX.forEach(d=>{
+            const dd = diasEntre(hoyFX, d.fechaAcr||d.fechaCobro||hoyFX);
+            const t = tramosCh.find(x=>dd<=x.max);
+            t.monto += valorCheque(d); t.n++;
+          });
+          const arsCheques = tramosCh.reduce((a,t)=>a+t.monto,0);
+          const arsLiquidoNeto = arsCaja + arsNosDeben + arsMorosos + arsLesDebemos;
+          const arsTotalLiq = arsLiquidoNeto + arsCheques;
+          const aUSD = (v)=> cotizBase>0 ? v/cotizBase : 0;
+          const pctLiq = (v)=> arsTotalLiq!==0 ? (v/Math.abs(arsTotalLiq))*100 : 0;
+
           return (
             <div>
               {/* Header */}
@@ -10568,6 +10588,49 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
                   </div>
                 </div>
               </div>
+
+              {/* ARS por liquidez */}
+              {(()=>{
+                const fila=(label,monto,color,sub)=>(
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,padding:"6px 0",borderBottom:"1px solid rgba(99,160,255,0.07)"}}>
+                    <div style={{minWidth:0}}>
+                      <div style={{fontSize:12,color:"#c9d6e6"}}>{label}</div>
+                      {sub&&<div style={{fontSize:9,color:"#4b6585"}}>{sub}</div>}
+                    </div>
+                    <div style={{textAlign:"right",flexShrink:0}}>
+                      <div style={{fontSize:12,fontWeight:700,color,fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{monto<0?"-":""}${fmt(Math.round(Math.abs(monto)))}</div>
+                      <div style={{fontSize:9,color:"#4b6585"}}>≈ {monto<0?"-":""}USD {fmt(Math.round(Math.abs(aUSD(monto))))} · {pctLiq(monto).toFixed(0)}%</div>
+                    </div>
+                  </div>
+                );
+                return (
+                  <div style={{...S.card,marginBottom:16}}>
+                    <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:4}}>Pesos expuestos al dólar · por liquidez</div>
+                    <div style={{fontSize:10,color:"#4b6585",marginBottom:12}}>Valuado al USD/ARS de arriba ({Math.round(cotizBase)}). Separa lo que podés dolarizar hoy de lo que está en cheques.</div>
+                    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10,marginBottom:14}}>
+                      <div style={{padding:"10px 12px",borderRadius:8,border:"1px solid rgba(245,158,11,0.35)",background:"rgba(245,158,11,0.06)"}}>
+                        <div style={{fontSize:9,letterSpacing:1.2,color:"#f59e0b",fontWeight:700}}>LÍQUIDO — GESTIONABLE HOY</div>
+                        <div style={{fontSize:18,fontWeight:800,color:"#fbbf24",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>${fmt(Math.round(arsLiquidoNeto))}</div>
+                        <div style={{fontSize:10,color:"#a8c0d6"}}>≈ USD {fmt(Math.round(aUSD(arsLiquidoNeto)))} · caja + CC netas. Si crece sin motivo es gestión.</div>
+                      </div>
+                      <div style={{padding:"10px 12px",borderRadius:8,border:"1px solid rgba(96,165,250,0.35)",background:"rgba(96,165,250,0.06)"}}>
+                        <div style={{fontSize:9,letterSpacing:1.2,color:"#60a5fa",fontWeight:700}}>EN CHEQUES — TRABAJANDO</div>
+                        <div style={{fontSize:18,fontWeight:800,color:"#93c5fd",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>${fmt(Math.round(arsCheques))}</div>
+                        <div style={{fontSize:10,color:"#a8c0d6"}}>≈ USD {fmt(Math.round(aUSD(arsCheques)))} · {difPendFX.length} cheque(s) pendientes, sin acción posible hasta cobrarlos.</div>
+                      </div>
+                    </div>
+                    {fila("Caja en pesos",arsCaja,"#e8edf5","Efectivo y bancos ARS · se puede dolarizar hoy")}
+                    {fila("CC: clientes que nos deben pesos",arsNosDeben,"#e8edf5","Saldo a favor de STS en ARS · se cobra cuando paguen")}
+                    {arsMorosos!==0&&fila("CC: morosos",arsMorosos,"#f87171","Deuda en ARS dudosa · exposición que no se puede mover")}
+                    {fila("CC: pesos que les debemos a clientes",arsLesDebemos,"#a8c0d6","Pasivo en ARS · resta exposición")}
+                    {tramosCh.filter(t=>t.n>0).map(t=>fila("Cheques · "+t.l,t.monto,"#93c5fd",t.n+" cheque(s)"))}
+                    <div style={{display:"flex",justifyContent:"space-between",paddingTop:8,fontSize:12,fontWeight:700,color:"#e8edf5"}}>
+                      <span>Total pesos expuestos</span>
+                      <span style={{fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>${fmt(Math.round(arsTotalLiq))} ≈ USD {fmt(Math.round(aUSD(arsTotalLiq)))}</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Simulador */}
               <div style={{...S.card,marginBottom:16}}>
