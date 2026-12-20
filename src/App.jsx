@@ -4318,6 +4318,8 @@ function AppInterna({ usuario }) {
   const [monMet, setMonMet] = useState("ARS"); // vista de métricas: ARS | USD | EUR | BRL | GBP | USDT | USD_EQ
   const [morososMet, setMorososMet] = useState("todos"); // todos | sin | solo
   const [varPctFX, setVarPctFX] = useState(0); // slider simulador Exposición FX
+  const [riesgoSel, setRiesgoSel] = useState(null); // porción seleccionada en la solapa Riesgo
+  const [riesgoHov, setRiesgoHov] = useState(null); // porción bajo el cursor en Riesgo
   const [cotizBaseFXStr, setCotizBaseFXStr] = useState(""); // cotización base editable en FX (string para input)
   const [cotizCruzFX, setCotizCruzFX] = useState({EUR:"",BRL:"",GBP:"",USDT:""}); // cruces editables en FX
   const SOCIOS_FIJOS=["Manuel Sala","Gonzalo Spadafora","Matias Speranza","STS"];
@@ -5998,7 +6000,7 @@ function AppInterna({ usuario }) {
         </div>
       )}
 
-      <main style={S.main} className="main-content">
+      <main style={pant==="riesgo"?{...S.main,maxWidth:"none"}:S.main} className="main-content">
 
         {pant==="home"&&(()=>{
           const difPend=diferidos.filter(d=>!d.cobrado);
@@ -10446,7 +10448,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
         {pant==="analisis"&&<PantallaAnalisis rolUsuario={rolUsuario}/>}
 
         {pant==="riesgo"&&(()=>{
-          // ── Riesgo · foto del patrimonio: dónde está la plata y de quién es ──
+          // ── Riesgo · de dónde viene la plata (fuentes) y dónde está (usos) ──
           const cotiz = parse(ultimoCierre?.cotiz_blue?.venta) || parse(ultimoCierre?.cotiz_blue?.compra) || parse(ultimoCierre?.cotizaciones?.ARS) || 0;
           const cruce = (id)=> (id==="USD"||id==="USDT") ? 1 : id==="ARS" ? (cotiz>0?1/cotiz:0) : (parse(ultimoCierre?.cotizaciones?.[id])||0);
           const aUSD = (id,v)=> (v||0)*cruce(id);
@@ -10454,26 +10456,26 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           const pct = (v,b)=> b!==0 ? (v/Math.abs(b))*100 : 0;
           const usd0 = (v)=> (v<0?"-":"")+"USD "+fmt(Math.round(Math.abs(v)));
           const monLabel = {ARS:"$",USD:"USD ",USDT:"USDT ",EUR:"EUR ",BRL:"BRL ",GBP:"GBP "};
+          const mono = "'JetBrains Mono','Fira Mono',monospace";
 
-          // caja
+          // caja física
           const cajaFilas = MONEDAS.map(m=>({m, v:saldos[m.id]||0, usd:aUSD(m.id,saldos[m.id]||0)})).filter(x=>Math.abs(x.v)>0.005);
-          const cajaARS_usd = aUSD("ARS", saldos.ARS||0);
           const cajaTotal = cajaFilas.reduce((a,x)=>a+x.usd,0);
-          const cajaDivisas = cajaTotal - cajaARS_usd;
 
-          // cuentas corrientes: neto por cliente en USD (+ nos debe, − le debemos)
+          // cuentas corrientes: neto por cuenta en USD (+ nos debe, − le debemos)
           const ccCli = clientes.map(c=>{
             const sc=saldoCC(c); let net=0; const det=[];
             MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(Math.abs(v)>0.005){ net+=aUSD(m.id,v); det.push((monLabel[m.id]||m.id+" ")+(v<0?"-":"")+fmt(Math.round(Math.abs(v)))+(v<0?" (le debemos)":" (nos debe)")); } });
-            return {c, net, det};
+            return {c, net, det, nombre:((c.nombre||"")+" "+(c.apellido||"")).trim()||"Cliente"};
           }).filter(x=>Math.abs(x.net)>1);
-          const ccNosDeben = ccCli.filter(x=>x.net>0&&!x.c.moroso).reduce((a,x)=>a+x.net,0);
-          const ccMorosos  = ccCli.filter(x=>x.net>0&&x.c.moroso).reduce((a,x)=>a+x.net,0);
-          const ccLesDebemos = ccCli.filter(x=>x.net<0).reduce((a,x)=>a+x.net,0);   // negativo
+          const deudores = ccCli.filter(x=>x.net>0&&!x.c.moroso).sort((a,b)=>b.net-a.net);
+          const morosos  = ccCli.filter(x=>x.net>0&&x.c.moroso).sort((a,b)=>b.net-a.net);
           const acreedores = ccCli.filter(x=>x.net<0).sort((a,b)=>a.net-b.net);
-          const deudores = ccCli.filter(x=>x.net>0).sort((a,b)=>b.net-a.net);
+          const ccPorCobrar = deudores.reduce((a,x)=>a+x.net,0);
+          const ccMorosos = morosos.reduce((a,x)=>a+x.net,0);
+          const ccApal = -acreedores.reduce((a,x)=>a+x.net,0);
 
-          // cheques en cartera
+          // cheques
           const pend = diferidos.filter(d=>!d.cobrado);
           const valorCh = (d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0 ? d.nominal*(1-te/100) : (d.mFinal||d.nominal); };
           const chs = pend.map(d=>{ const fv=d.fechaAcr||d.fechaCobro||""; const dias=fv?diasEntre(hoy,fv):0; const v=valorCh(d); return {d, v, usd:aUSD("ARS",v), dias, fv, cli:(d.cliente||"").trim()||"Sin cliente"}; });
@@ -10486,152 +10488,167 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           chs.forEach(x=>{ const o=porCli[x.cli]||(porCli[x.cli]={cli:x.cli,n:0,v:0,usd:0,prox:"9999",ult:""}); o.n++; o.v+=x.v; o.usd+=x.usd; if(x.fv){ if(x.fv<o.prox)o.prox=x.fv; if(x.fv>o.ult)o.ult=x.fv; } });
           const clis = Object.values(porCli).sort((a,b)=>b.v-a.v);
 
-          // patrimonio y fuentes
-          const activos = Math.max(0,cajaTotal) + ccNosDeben + ccMorosos + chUSD;
-          const terceros = -ccLesDebemos + Math.max(0,-cajaTotal);          // plata de terceros que estamos usando
-          const patrimonio = activos - terceros;                             // plata propia (aportes + resultados)
-          const cajaVerdadera = cajaTotal + ccLesDebemos;                    // caja menos lo que le debemos a clientes
-          const pesosUSD = Math.max(0,cajaARS_usd) + chUSD;
-          const segs = [
-            {l:"Divisas en caja", v:Math.max(0,cajaDivisas), c:"#34d399"},
-            {l:"Pesos en caja", v:Math.max(0,cajaARS_usd), c:"#f59e0b"},
-            {l:"CC: nos deben", v:ccNosDeben, c:"#60a5fa"},
-            {l:"CC: morosos", v:ccMorosos, c:"#a78bfa"},
-            {l:"Cheques en cartera", v:chUSD, c:"#f87171"},
+          // balance gerencial
+          const cajaPos = Math.max(0,cajaTotal);
+          const activos = cajaPos + ccPorCobrar + ccMorosos + chUSD;
+          const apal = ccApal + Math.max(0,-cajaTotal);
+          const patrimonio = activos - apal;
+          const cheq30 = tramos[0].usd + tramos[1].usd;
+
+          const usos = [
+            {k:"caja", l:"Caja física", sub:"efectivo y bancos, todas las monedas", v:cajaPos, c:"#34d399"},
+            {k:"cc", l:"Crédito a clientes", sub:"cuentas corrientes que nos deben", v:ccPorCobrar, c:"#60a5fa"},
+            {k:"mor", l:"Morosos", sub:"deuda de cuentas marcadas morosas", v:ccMorosos, c:"#a78bfa"},
+            {k:"che", l:"Cartera de cheques", sub:"financiamiento con cheques", v:chUSD, c:"#f87171"},
           ];
-          const kpi=(t,val,sub,color)=>(
-            <div style={{...S.card,padding:"12px 14px",marginBottom:0}}>
-              <div style={{fontSize:9,letterSpacing:1.4,color:"#6b8aad",fontWeight:700,textTransform:"uppercase"}}>{t}</div>
-              <div style={{fontSize:20,fontWeight:800,color:color||"#e8edf5",fontFamily:"'JetBrains Mono','Fira Mono',monospace",marginTop:3}}>{val}</div>
+          const fuentes = [
+            {k:"propio", l:"Capital propio", sub:"activos menos apalancamiento", v:Math.max(0,patrimonio), c:"#38bdf8"},
+            {k:"apal", l:"Apalancamiento", sub:"cuentas a las que debemos", v:apal, c:"#f59e0b"},
+          ];
+          const todos = [...usos,...fuentes];
+          const activa = todos.find(x=>x.k===(riesgoHov||riesgoSel));
+          const selItem = todos.find(x=>x.k===riesgoSel);
+
+          const sel = (k)=> setRiesgoSel(riesgoSel===k?null:k);
+          const kpi=(x,val,sub)=>(
+            <div key={x.k} onClick={()=>sel(x.k)} onMouseEnter={()=>setRiesgoHov(x.k)} onMouseLeave={()=>setRiesgoHov(null)}
+              style={{...S.card,padding:"12px 14px",marginBottom:0,cursor:"pointer",borderColor:(riesgoSel===x.k?x.c:x.c+"33"),background:riesgoSel===x.k?x.c+"14":undefined,transition:"all .15s"}}>
+              <div style={{display:"flex",alignItems:"center",gap:7,fontSize:9,letterSpacing:1.4,color:"#6b8aad",fontWeight:700,textTransform:"uppercase"}}><span style={{width:9,height:9,borderRadius:3,background:x.c}}/>{x.l}</div>
+              <div style={{fontSize:21,fontWeight:800,color:x.c,fontFamily:mono,marginTop:4}}>{val}</div>
               <div style={{fontSize:10,color:"#4b6585",marginTop:2}}>{sub}</div>
             </div>
           );
-          const titulo=(t,sub)=>(<div style={{marginBottom:10}}><div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700}}>{t}</div>{sub&&<div style={{fontSize:11,color:"#a8c0d6",marginTop:3,lineHeight:1.5}}>{sub}</div>}</div>);
-          // dona SVG
-          const dona=(items,total,centro,centroSub)=>{
-            const R=62, C=2*Math.PI*R; let acc=0;
+          const titulo=(t,sub)=>(<div style={{marginBottom:12}}><div style={{fontSize:10,letterSpacing:1.6,color:"#8fb0d0",textTransform:"uppercase",fontWeight:700}}>{t}</div>{sub&&<div style={{fontSize:12,color:"#a8c0d6",marginTop:4,lineHeight:1.55}}>{sub}</div>}</div>);
+
+          const dona=(items,total,centroDef,centroSub)=>{
+            const R=76, C=2*Math.PI*R; let acc=0;
+            const act = items.find(x=>x.k===(riesgoHov||riesgoSel));
             return (
-              <svg viewBox="0 0 160 160" style={{width:170,height:170,flexShrink:0}}>
-                <circle cx="80" cy="80" r={R} fill="none" stroke="#0b1322" strokeWidth="22"/>
-                {items.filter(x=>x.v>0).map(x=>{ const len=total>0?(x.v/total)*C:0; const el=(<circle key={x.l} cx="80" cy="80" r={R} fill="none" stroke={x.c} strokeWidth="22" strokeDasharray={len+" "+(C-len)} strokeDashoffset={-acc} transform="rotate(-90 80 80)"/>); acc+=len; return el; })}
-                <text x="80" y="76" textAnchor="middle" fill="#e8edf5" fontSize="15" fontWeight="800" fontFamily="'JetBrains Mono',monospace">{centro}</text>
-                <text x="80" y="94" textAnchor="middle" fill="#6b8aad" fontSize="9">{centroSub}</text>
+              <svg viewBox="0 0 200 200" style={{width:230,height:230,flexShrink:0}}>
+                <circle cx="100" cy="100" r={R} fill="none" stroke="#0b1322" strokeWidth="26"/>
+                {items.filter(x=>x.v>0).map(x=>{
+                  const len=total>0?(x.v/total)*C:0; const on=x.k===(riesgoHov||riesgoSel);
+                  const el=(<circle key={x.k} cx="100" cy="100" r={R} fill="none" stroke={x.c} strokeWidth={on?34:26} strokeDasharray={len+" "+(C-len)} strokeDashoffset={-acc} transform="rotate(-90 100 100)"
+                    opacity={(riesgoHov||riesgoSel)&&!on&&todos.some(t=>t.k===(riesgoHov||riesgoSel))&&items.some(t=>t.k===(riesgoHov||riesgoSel))?0.45:1}
+                    style={{cursor:"pointer",transition:"all .15s"}} onMouseEnter={()=>setRiesgoHov(x.k)} onMouseLeave={()=>setRiesgoHov(null)} onClick={()=>sel(x.k)}/>);
+                  acc+=len; return el;
+                })}
+                {act&&items.some(x=>x.k===act.k)
+                  ? (<g><text x="100" y="88" textAnchor="middle" fill={act.c} fontSize="11" fontWeight="700">{act.l}</text>
+                      <text x="100" y="109" textAnchor="middle" fill="#e8edf5" fontSize="16" fontWeight="800" fontFamily="'JetBrains Mono',monospace">{usd0(act.v)}</text>
+                      <text x="100" y="126" textAnchor="middle" fill="#8fb0d0" fontSize="12">{pct(act.v,total).toFixed(1)}%</text></g>)
+                  : (<g><text x="100" y="94" textAnchor="middle" fill="#e8edf5" fontSize="16" fontWeight="800" fontFamily="'JetBrains Mono',monospace">{usd0(centroDef)}</text>
+                      <text x="100" y="112" textAnchor="middle" fill="#6b8aad" fontSize="10">{centroSub}</text></g>)}
               </svg>
             );
           };
-          const mayor = [...segs].sort((a,b)=>b.v-a.v)[0];
-          const lineaCuentas=(x,i,color)=>(
-            <div key={x.c.id||i} style={{padding:"6px 0",borderTop:i?"1px solid rgba(99,160,255,0.07)":"none"}}>
-              <div style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:12,color:"#c9d6e6"}}>
-                <span>{((x.c.nombre||"")+" "+(x.c.apellido||"")).trim()||"Cliente"}{x.c.moroso&&<span style={{color:"#f87171",fontSize:9,marginLeft:6}}>MOROSO</span>}</span>
-                <span style={{fontFamily:"'JetBrains Mono','Fira Mono',monospace",color,fontWeight:700}}>{usd0(Math.abs(x.net))}</span>
+          const leyenda=(items,total)=>items.filter(x=>x.v>0||x.k==="apal"||x.k==="propio").map(x=>{
+            const on=x.k===(riesgoHov||riesgoSel);
+            return (
+              <div key={x.k} onClick={()=>sel(x.k)} onMouseEnter={()=>setRiesgoHov(x.k)} onMouseLeave={()=>setRiesgoHov(null)}
+                style={{display:"flex",alignItems:"center",gap:9,padding:"7px 10px",borderRadius:8,cursor:"pointer",background:on?x.c+"1c":"transparent",border:"1px solid "+(on?x.c+"66":"transparent"),transition:"all .15s"}}>
+                <span style={{width:12,height:12,borderRadius:3,background:x.c,flexShrink:0}}/>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:13,color:"#e8edf5",fontWeight:600}}>{x.l}</div>
+                  <div style={{fontSize:10,color:"#6b8aad"}}>{x.sub}</div>
+                </div>
+                <div style={{textAlign:"right"}}>
+                  <div style={{fontSize:13,fontFamily:mono,color:"#e8edf5"}}>{usd0(x.v)}</div>
+                  <div style={{fontSize:10,color:"#8fb0d0"}}>{pct(x.v,total).toFixed(1)}%</div>
+                </div>
               </div>
-              <div style={{fontSize:9,color:"#4b6585"}}>{x.det.join(" · ")}</div>
+            );
+          });
+          const filasBarras=(rows,color,max)=>rows.map((r,i)=>(
+            <div key={r.k||i} style={{display:"grid",gridTemplateColumns:"minmax(110px,220px) 1fr 120px",alignItems:"center",gap:12,padding:"5px 0",borderTop:i?"1px solid rgba(99,160,255,0.06)":"none"}}>
+              <div style={{minWidth:0}}>
+                <div style={{fontSize:12,color:"#e8edf5",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={r.name}>{r.name}{r.tag&&<span style={{color:"#f87171",fontSize:9,marginLeft:6}}>{r.tag}</span>}</div>
+                {r.sub&&<div style={{fontSize:9,color:"#4b6585",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={r.sub}>{r.sub}</div>}
+              </div>
+              <div style={{height:9,background:"#0b1322",borderRadius:5,overflow:"hidden"}}><div style={{width:Math.max(1,pct(r.usd,max))+"%",height:"100%",background:r.color||color}}/></div>
+              <div style={{textAlign:"right",fontSize:12,fontFamily:mono,color:"#e8edf5"}}>{usd0(r.usd)}</div>
             </div>
-          );
+          ));
+          const cuentasRows=(arr)=>arr.slice(0,15).map(x=>({k:x.c.id,name:x.nombre,sub:x.det.join(" · "),usd:Math.abs(x.net),tag:x.c.moroso?"MOROSO":""}));
+
+          // detalle de la porción elegida
+          const detalle=()=>{
+            if(!selItem) return (<div style={{fontSize:12,color:"#6b8aad"}}>Tocá una porción de cualquier gráfico, o una de las tarjetas de arriba, y acá abajo se abre el detalle: de qué está hecha y quiénes la componen.</div>);
+            const k=selItem.k;
+            if(k==="caja") return (<div>{titulo("Caja física · "+usd0(cajaPos),"Saldo de cada moneda y su equivalente en USD (pesos al blue, otras monedas al cierre).")}
+              {filasBarras(cajaFilas.map(x=>({k:x.m.id,name:x.m.id,sub:(monLabel[x.m.id]||"")+fmt(Math.round(x.v)),usd:Math.abs(x.usd)})),"#34d399",Math.max(1,...cajaFilas.map(x=>Math.abs(x.usd))))}</div>);
+            if(k==="cc") return (<div>{titulo("Crédito a clientes · "+usd0(ccPorCobrar)+" en "+deudores.length+" cuentas","Neto por cuenta: si nos deben en una moneda y les debemos en otra, se compensan. Ordenado de mayor a menor.")}
+              {filasBarras(cuentasRows(deudores),"#60a5fa",deudores[0]?.net||1)}{deudores.length>15&&<div style={{fontSize:10,color:"#4b6585",marginTop:6}}>y {deudores.length-15} cuentas más.</div>}</div>);
+            if(k==="mor") return (<div>{titulo("Morosos · "+usd0(ccMorosos),"Cuentas marcadas como morosas. Es plata que hoy no cuenta como cobrable.")}
+              {morosos.length===0?<div style={{fontSize:12,color:"#64748b"}}>No hay morosos marcados.</div>:filasBarras(cuentasRows(morosos),"#a78bfa",morosos[0]?.net||1)}</div>);
+            if(k==="apal") return (<div>{titulo("Apalancamiento · "+usd0(apal)+" en "+acreedores.length+" cuentas","Cuentas a las que les debemos, neto en USD: se descuenta lo que ellas nos deben en otras monedas. Hoy sin costo de tasa: se devuelve el mismo monto.")}
+              {filasBarras(cuentasRows(acreedores),"#f59e0b",-(acreedores[0]?.net||-1))}{acreedores.length>15&&<div style={{fontSize:10,color:"#4b6585",marginTop:6}}>y {acreedores.length-15} cuentas más.</div>}</div>);
+            if(k==="che") return (<div>{titulo("Cartera de cheques · "+usd0(chUSD)+" en "+chs.length+" cheques","Cuándo cobran y quién los debe. Plazo medio de cobro: "+Math.round(plazoProm)+" días.")}
+              <div style={{display:"flex",height:24,borderRadius:6,overflow:"hidden",background:"#0b1322",marginBottom:8}}>
+                {tramos.filter(t=>t.v>0).map(t=>(<div key={t.l} title={t.l+": "+usd0(t.usd)+" · "+t.n+" cheques"} style={{width:pct(t.v,chARS)+"%",background:t.c}}/>))}
+              </div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:"4px 18px",marginBottom:12}}>
+                {tramos.filter(t=>t.n>0).map(t=>(<span key={t.l} style={{fontSize:11,color:"#c9d6e6"}}><span style={{display:"inline-block",width:9,height:9,borderRadius:2,background:t.c,marginRight:6}}/>{t.l}: <b style={{fontFamily:mono}}>{usd0(t.usd)}</b> <span style={{color:"#6b8aad"}}>({t.n})</span></span>))}
+              </div>
+              {filasBarras(clis.slice(0,12).map(o=>({k:o.cli,name:o.cli,sub:o.n+" cheque(s) · vence "+(o.prox!=="9999"?o.prox:"—")+(o.ult&&o.ult!==o.prox?" a "+o.ult:""),usd:o.usd})),"#f87171",clis[0]?.usd||1)}</div>);
+            if(k==="propio") return (<div>{titulo("Capital propio · "+usd0(patrimonio),"Es lo que queda si se devuelve todo el apalancamiento con lo que tienen invertido.")}
+              <div style={{display:"grid",gridTemplateColumns:"1fr auto",gap:"5px 20px",fontSize:13,color:"#c9d6e6",maxWidth:460}}>
+                <span>Todo lo invertido (caja + crédito + cheques)</span><span style={{textAlign:"right",fontFamily:mono}}>{usd0(activos)}</span>
+                <span>Menos: apalancamiento</span><span style={{textAlign:"right",fontFamily:mono,color:"#f59e0b"}}>-{usd0(apal).replace("USD ","USD ")}</span>
+                <span style={{fontWeight:700,color:"#e8edf5",borderTop:"1px solid rgba(99,160,255,0.2)",paddingTop:5}}>Capital propio</span>
+                <span style={{textAlign:"right",fontWeight:800,color:"#38bdf8",fontFamily:mono,borderTop:"1px solid rgba(99,160,255,0.2)",paddingTop:5}}>{usd0(patrimonio)}</span>
+              </div></div>);
+            return null;
+          };
+
+          const lectura = activos>0 ? [
+            "De cada USD 100 invertidos, "+Math.round(pct(ccPorCobrar+ccMorosos,activos))+" están prestados a clientes en cuenta corriente, "+Math.round(pct(chUSD,activos))+" en cheques y "+Math.round(pct(cajaPos,activos))+" en caja física.",
+            "El apalancamiento es "+usd0(apal)+" ("+Math.round(pct(apal,activos))+"% de lo invertido), hoy sin tasa. Cada USD de capital propio sostiene "+(patrimonio>0?(activos/patrimonio).toFixed(1):"—")+" USD de inversión.",
+            "La caja física cubre el "+Math.round(pct(cajaPos,apal))+"% del apalancamiento. Sumando los cheques que cobran en 30 días ("+usd0(cheq30)+"), cubre el "+Math.round(pct(cajaPos+cheq30,apal))+"%.",
+            "El resto del apalancamiento solo se devuelve cobrando cuentas corrientes: dependen de que los clientes paguen. "+(deudores[0]?"Las 3 cuentas más grandes que nos deben suman "+usd0(deudores.slice(0,3).reduce((a,x)=>a+x.net,0))+".":""),
+          ] : [];
+
           return (
             <div>
               <div style={{marginBottom:16}}>
-                <div style={{fontSize:10,letterSpacing:3,color:"#f87171",marginBottom:3}}>RIESGO</div>
-                <div style={{fontSize:12,color:"#6b8aad"}}>Dónde está la plata y de quién es · todo en USD al blue ${Math.round(cotiz)} · saldos actuales</div>
+                <div style={{fontSize:10,letterSpacing:3,color:"#f87171",marginBottom:3}}>RIESGO · BALANCE GERENCIAL</div>
+                <div style={{fontSize:12,color:"#6b8aad"}}>Dónde está invertida la plata y de quién es · todo en USD · pesos al blue ${Math.round(cotiz)}, EUR/BRL/GBP al último cierre, USDT a 1 · saldos actuales</div>
               </div>
 
-              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginBottom:16}}>
-                {kpi("Plata propia (patrimonio)",usd0(patrimonio),"activos menos plata de terceros","#38bdf8")}
-                {kpi("Plata de terceros",pct(terceros,activos).toFixed(0)+"% de lo invertido",usd0(terceros)+" nos financian","#f59e0b")}
-                {kpi("Cheques",pct(chUSD,activos).toFixed(0)+"% de lo invertido",chs.length+" cheques · "+usd0(chUSD)+" · cobran en "+Math.round(plazoProm)+" días","#f87171")}
-                {kpi("Caja verdadera",usd0(cajaVerdadera),"caja menos lo que le debemos a clientes",cajaVerdadera>=0?"#34d399":"#f87171")}
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,marginBottom:16}}>
+                {kpi(usos[0],usd0(cajaPos),pct(cajaPos,activos).toFixed(1)+"% de lo invertido")}
+                {kpi(usos[1],usd0(ccPorCobrar),pct(ccPorCobrar,activos).toFixed(1)+"% de lo invertido"+(ccMorosos>0?" · morosos aparte":""))}
+                {kpi(usos[3],usd0(chUSD),chs.length+" cheques · "+pct(chUSD,activos).toFixed(1)+"% · cobran en "+Math.round(plazoProm)+" días")}
+                {kpi(fuentes[1],usd0(apal),pct(apal,activos).toFixed(1)+"% de lo invertido · sin tasa")}
+                {kpi(fuentes[0],usd0(patrimonio),pct(Math.max(0,patrimonio),activos).toFixed(1)+"% de lo invertido")}
               </div>
 
-              {/* 1 · Dónde está la plata */}
-              <div style={{...S.card,marginBottom:16}}>
-                {titulo("1 · ¿Dónde está invertida la plata?","Todo lo que tienen, sin descontar deudas: "+usd0(activos)+". "+(mayor&&mayor.v>0?"Lo más grande es «"+mayor.l.toLowerCase()+"»: "+pct(mayor.v,activos).toFixed(0)+"%.":""))}
-                <div style={{display:"flex",gap:20,alignItems:"center",flexWrap:"wrap"}}>
-                  {dona(segs,activos,usd0(activos).replace("USD ","US$ "),"total activos")}
-                  <div style={{flex:"1 1 260px",minWidth:0}}>
-                    {segs.map(x=>(
-                      <div key={x.l} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:"#c9d6e6",padding:"4px 0"}}>
-                        <span style={{width:10,height:10,borderRadius:3,background:x.c,flexShrink:0}}/>
-                        <span style={{flex:1}}>{x.l}</span>
-                        <span style={{fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:"#e8edf5"}}>{usd0(x.v)}</span>
-                        <span style={{width:40,textAlign:"right",color:"#6b8aad"}}>{pct(x.v,activos).toFixed(0)}%</span>
-                      </div>
-                    ))}
-                    {cajaFilas.length>0&&<div style={{marginTop:8,fontSize:10,color:"#4b6585"}}>Caja por moneda: {cajaFilas.map(x=>x.m.id+" "+fmt(Math.round(x.v))).join(" · ")}</div>}
-                  </div>
-                </div>
-              </div>
-
-              {/* 2 · De quién es la plata */}
-              <div style={{...S.card,marginBottom:16}}>
-                {titulo("2 · ¿De quién es esa plata?","Por cada USD 100 invertidos, "+Math.round(pct(Math.max(0,patrimonio),activos))+" son propios y "+Math.round(pct(terceros,activos))+" son de terceros (clientes y cuentas a las que les debemos). Cuanto más grande el tramo naranja, más están trabajando con plata ajena.")}
-                <div style={{display:"flex",height:30,borderRadius:7,overflow:"hidden",background:"#0b1322"}}>
-                  <div title={"Propia: "+usd0(patrimonio)} style={{width:Math.max(0,pct(Math.max(0,patrimonio),activos))+"%",background:"#38bdf8",display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:"#04121f"}}>{pct(Math.max(0,patrimonio),activos)>12?"Propia "+Math.round(pct(Math.max(0,patrimonio),activos))+"%":""}</div>
-                  <div title={"Terceros: "+usd0(terceros)} style={{width:Math.min(100,pct(terceros,activos))+"%",background:"#f59e0b",display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:"#1f1300"}}>{pct(terceros,activos)>12?"Terceros "+Math.round(pct(terceros,activos))+"%":""}</div>
-                </div>
-                <div style={{display:"flex",justifyContent:"space-between",marginTop:6,fontSize:10,color:"#6b8aad"}}>
-                  <span>Propia: {usd0(patrimonio)}</span>
-                  <span>De terceros: {usd0(terceros)}</span>
-                </div>
-              </div>
-
-              {/* 3 · Caja verdadera */}
-              <div style={{...S.card,marginBottom:16,borderColor:(cajaVerdadera>=0?"#34d399":"#f87171")+"44"}}>
-                {titulo("3 · Caja verdadera",cajaVerdadera>=0
-                  ? "La caja cubre lo que les debemos a clientes y sobran "+usd0(cajaVerdadera)+" libres."
-                  : "Si los clientes a los que les debemos pidieran todo hoy, faltarían "+usd0(-cajaVerdadera)+": parte de la caja que ves no es de ustedes.")}
-                <div style={{display:"grid",gridTemplateColumns:"1fr auto",gap:"4px 16px",fontSize:12,color:"#c9d6e6",maxWidth:420}}>
-                  <span>Caja total (todas las monedas)</span><span style={{textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>{usd0(cajaTotal)}</span>
-                  <span>Menos: les debemos a clientes</span><span style={{textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:"#f87171"}}>{usd0(ccLesDebemos)}</span>
-                  <span style={{fontWeight:700,color:"#e8edf5",borderTop:"1px solid rgba(99,160,255,0.15)",paddingTop:4}}>Caja verdadera</span>
-                  <span style={{textAlign:"right",fontWeight:800,borderTop:"1px solid rgba(99,160,255,0.15)",paddingTop:4,fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:cajaVerdadera>=0?"#34d399":"#f87171"}}>{usd0(cajaVerdadera)}</span>
-                </div>
-              </div>
-
-              {/* 4 · Cuentas corrientes: a quién le debemos / quién nos debe */}
-              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))",gap:16,marginBottom:16}}>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(480px,1fr))",gap:16,marginBottom:16}}>
                 <div style={{...S.card,marginBottom:0}}>
-                  {titulo("4 · A quién le debemos (nos financian)","Neto por cliente en USD: se descuenta lo que ellos nos deben en otras monedas. Total: "+usd0(-ccLesDebemos)+".")}
-                  {acreedores.length===0&&<div style={{fontSize:12,color:"#64748b"}}>No hay cuentas con saldo en contra.</div>}
-                  {acreedores.slice(0,8).map((x,i)=>lineaCuentas(x,i,"#f59e0b"))}
-                  {acreedores.length>8&&<div style={{fontSize:10,color:"#4b6585",marginTop:6}}>y {acreedores.length-8} cuentas más.</div>}
+                  {titulo("¿Dónde está invertida la plata?","Total invertido "+usd0(activos)+". Pasá el cursor por cada porción para ver el monto; tocala para ver el detalle.")}
+                  <div style={{display:"flex",gap:18,alignItems:"center",flexWrap:"wrap"}}>
+                    {dona(usos,activos,activos,"total invertido")}
+                    <div style={{flex:"1 1 260px",minWidth:0}}>{leyenda(usos,activos)}</div>
+                  </div>
                 </div>
                 <div style={{...S.card,marginBottom:0}}>
-                  {titulo("Quién nos debe","Plata que está afuera en cuentas corrientes. Total: "+usd0(ccNosDeben+ccMorosos)+(ccMorosos>0?" (morosos "+usd0(ccMorosos)+")":"")+".")}
-                  {deudores.length===0&&<div style={{fontSize:12,color:"#64748b"}}>Nadie nos debe.</div>}
-                  {deudores.slice(0,8).map((x,i)=>lineaCuentas(x,i,x.c.moroso?"#f87171":"#60a5fa"))}
-                  {deudores.length>8&&<div style={{fontSize:10,color:"#4b6585",marginTop:6}}>y {deudores.length-8} cuentas más.</div>}
+                  {titulo("¿De quién es esa plata?","Cada USD invertido viene de capital propio o de terceros a los que hay que devolverles. Hoy el apalancamiento no paga tasa.")}
+                  <div style={{display:"flex",gap:18,alignItems:"center",flexWrap:"wrap"}}>
+                    {dona(fuentes,Math.max(activos,apal),activos,"total invertido")}
+                    <div style={{flex:"1 1 260px",minWidth:0}}>{leyenda(fuentes,Math.max(activos,apal))}</div>
+                  </div>
                 </div>
               </div>
 
-              {/* 5 · Cheques */}
-              <div style={{...S.card,marginBottom:16}}>
-                {titulo("5 · Cheques: cuándo cobran","Total "+usd0(chUSD)+" ($"+fmt(Math.round(chARS))+"). Lo que vence en más de 30 días es plata que no vuelve pronto: "+usd0(tramos[2].usd+tramos[3].usd)+" ("+Math.round(pct(tramos[2].usd+tramos[3].usd,chUSD))+"% de los cheques).")}
-                {chs.length===0&&<div style={{fontSize:12,color:"#64748b"}}>Sin cheques pendientes.</div>}
-                <div style={{display:"flex",height:22,borderRadius:6,overflow:"hidden",background:"#0b1322",marginBottom:8}}>
-                  {tramos.filter(t=>t.v>0).map(t=>(<div key={t.l} title={t.l+": "+usd0(t.usd)} style={{width:pct(t.v,chARS)+"%",background:t.c}}/>))}
-                </div>
-                {tramos.filter(t=>t.n>0).map(t=>(
-                  <div key={t.l} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:"#c9d6e6",padding:"3px 0"}}>
-                    <span style={{width:10,height:10,borderRadius:3,background:t.c,flexShrink:0}}/>
-                    <span style={{flex:1}}>{t.l} <span style={{color:"#4b6585"}}>· {t.n} cheque(s)</span></span>
-                    <span style={{fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:"#e8edf5"}}>{usd0(t.usd)}</span>
-                    <span style={{width:40,textAlign:"right",color:"#6b8aad"}}>{pct(t.v,chARS).toFixed(0)}%</span>
-                  </div>
-                ))}
+              <div style={{...S.card,marginBottom:16,borderColor:selItem?selItem.c+"55":undefined}}>
+                {detalle()}
               </div>
 
-              {/* 6 · Concentración */}
               <div style={{...S.card,marginBottom:16}}>
-                {titulo("6 · Cheques por cliente",clis.length>0?"El mayor cliente concentra el "+pct(clis[0].v,chARS).toFixed(0)+"% de los cheques ("+pct(clis[0].usd,activos).toFixed(1)+"% de lo invertido). Los 3 mayores suman "+pct(clis.slice(0,3).reduce((a,x)=>a+x.v,0),chARS).toFixed(0)+"%. Si uno rebota, esto es lo que se pierde.":"")}
-                {clis.slice(0,10).map(o=>(
-                  <div key={o.cli} style={{display:"grid",gridTemplateColumns:"minmax(90px,150px) 1fr 110px",alignItems:"center",gap:10,padding:"4px 0"}}>
-                    <div style={{fontSize:11,color:"#c9d6e6",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={o.cli}>{o.cli} <span style={{color:"#4b6585"}}>· {o.n}</span></div>
-                    <div style={{height:8,background:"#0b1322",borderRadius:4,overflow:"hidden"}}><div style={{width:pct(o.v,clis[0].v)+"%",height:"100%",background:"#f87171"}}/></div>
-                    <div style={{fontSize:11,textAlign:"right",fontFamily:"'JetBrains Mono','Fira Mono',monospace",color:"#e8edf5"}} title={"Primer vto. "+(o.prox!=="9999"?o.prox:"—")+" · último "+(o.ult||"—")}>{usd0(o.usd)} <span style={{color:"#6b8aad"}}>{pct(o.v,chARS).toFixed(0)}%</span></div>
-                  </div>
-                ))}
-                {clis.length>10&&<div style={{fontSize:10,color:"#4b6585",marginTop:6}}>y {clis.length-10} clientes más, de menor monto.</div>}
+                {titulo("¿Cómo está el negocio?","Lectura automática con los saldos de hoy.")}
+                <ul style={{margin:0,paddingLeft:18,display:"grid",gap:7}}>
+                  {lectura.map((t,i)=>(<li key={i} style={{fontSize:13,color:"#d5e1ee",lineHeight:1.55}}>{t}</li>))}
+                </ul>
               </div>
             </div>
           );
