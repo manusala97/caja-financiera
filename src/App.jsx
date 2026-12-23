@@ -4320,6 +4320,7 @@ function AppInterna({ usuario }) {
   const [monMet, setMonMet] = useState("ARS"); // vista de métricas: ARS | USD | EUR | BRL | GBP | USDT | USD_EQ
   const [morososMet, setMorososMet] = useState("todos"); // todos | sin | solo
   const [varPctFX, setVarPctFX] = useState(0); // slider simulador Exposición FX
+  const [fxEdit, setFxEdit] = useState(null); // input en edición del simulador FX: {campo:"pct"|"px", txt}
   const [riesgoSel, setRiesgoSel] = useState(null); // porción seleccionada en la solapa Riesgo
   const [riesgoHov, setRiesgoHov] = useState(null); // porción bajo el cursor en Riesgo
   const [cotizBaseFXStr, setCotizBaseFXStr] = useState(""); // cotización base editable en FX (string para input)
@@ -10860,24 +10861,43 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
               {/* Simulador */}
               <div style={{...S.card,marginBottom:16}}>
                 <div style={{fontSize:9,letterSpacing:1.5,color:"#6b8aad",textTransform:"uppercase",fontWeight:700,marginBottom:12}}>Simulador de escenarios</div>
-                <div style={{display:"flex",alignItems:"center",gap:16,flexWrap:"wrap",marginBottom:16}}>
-                  <div style={{flex:"1 1 200px"}}>
+                <div style={{display:"flex",alignItems:"flex-end",gap:16,flexWrap:"wrap",marginBottom:16}}>
+                  <div style={{flex:"1 1 260px"}}>
                     <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
                       <span style={{fontSize:11,color:"#a8c0d6"}}>Variación del dólar</span>
                       <span style={{fontSize:14,fontWeight:700,color:varPct>0?"#f87171":varPct<0?"#34d399":"#60a5fa",fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}>
-                        {varPct>0?"+":""}{varPct}%
+                        {varPct>0?"+":""}{Number(varPct.toFixed(2))}%
                       </span>
                     </div>
-                    <input type="range" min={-50} max={100} step={5} value={varPct} onChange={e=>setVarPct(Number(e.target.value))}
+                    <input type="range" min={-50} max={100} step={0.5} value={Math.max(-50,Math.min(100,varPct))} onChange={e=>{setFxEdit(null);setVarPct(Number(e.target.value));}}
                       style={{width:"100%",accentColor:"#60a5fa",cursor:"pointer"}}/>
                     <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
                       <span style={{fontSize:9,color:"#3a5070"}}>-50%</span>
                       <span style={{fontSize:9,color:"#3a5070"}}>+100%</span>
                     </div>
                   </div>
-                  <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                    {[-20,-10,0,10,20,50].map(v=>(
-                      <button key={v} onClick={()=>setVarPct(v)}
+                  {/* Escribir el valor exacto: en % o directamente el precio del dólar */}
+                  <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+                    <div>
+                      <div style={{fontSize:9,color:"#60a5fa",letterSpacing:1,fontWeight:700,marginBottom:3}}>VARIACIÓN %</div>
+                      <input type="text" inputMode="decimal"
+                        value={fxEdit?.campo==="pct"?fxEdit.txt:String(Number(varPct.toFixed(2)))}
+                        onChange={e=>{const t=e.target.value; setFxEdit({campo:"pct",txt:t}); const n=parseFloat(t.replace(",",".")); if(!isNaN(n)) setVarPct(n);}}
+                        onBlur={()=>setFxEdit(null)}
+                        style={{width:84,padding:"6px 8px",background:"#090f1a",border:"1px solid rgba(99,160,255,0.3)",borderRadius:6,color:"#e8edf5",fontSize:13,fontWeight:700,fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}/>
+                    </div>
+                    <div>
+                      <div style={{fontSize:9,color:"#60a5fa",letterSpacing:1,fontWeight:700,marginBottom:3}}>DÓLAR A ($)</div>
+                      <input type="text" inputMode="decimal"
+                        value={fxEdit?.campo==="px"?fxEdit.txt:String(Number(cotizSim.toFixed(2)))}
+                        onChange={e=>{const t=e.target.value; setFxEdit({campo:"px",txt:t}); const n=parseFloat(t.replace(",",".")); if(!isNaN(n)&&n>0&&cotizBase>0) setVarPct((n/cotizBase-1)*100);}}
+                        onBlur={()=>setFxEdit(null)}
+                        style={{width:104,padding:"6px 8px",background:"#090f1a",border:"1px solid rgba(99,160,255,0.3)",borderRadius:6,color:"#e8edf5",fontSize:13,fontWeight:700,fontFamily:"'JetBrains Mono','Fira Mono',monospace"}}/>
+                    </div>
+                  </div>
+                  <div style={{display:"flex",gap:6,flexWrap:"wrap",width:"100%"}}>
+                    {[-20,-10,-5,-2,-1,0,1,2,5,10,20,50].map(v=>(
+                      <button key={v} onClick={()=>{setFxEdit(null);setVarPct(v);}}
                         style={{...S.btn(varPct===v,"#60a5fa"),padding:"5px 10px",fontSize:10}}>
                         {v>0?"+":""}{v}%
                       </button>
