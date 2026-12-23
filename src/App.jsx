@@ -147,6 +147,8 @@ function calcTotalUSD(saldos, cotiz) {
 // ── PALETA: Azul Noche ──────────────────────────────────────────────────────
 // bg1:#0f1623  bg2:#0c1220  nav:#090f1a  border:rgba(99,160,255,0.1)
 // fg1:#e8edf5  fg2:#a8c0d6  fg3:#6b8aad  accent:#60a5fa  accent2:#34d399
+// Monedas operables en un swap (USD por unidad = cruce vs dólar; USDT paridad 1)
+const SWAP_MONEDAS = [{v:"USDT",l:"🟡 USDT"},{v:"EUR",l:"💶 EUR"},{v:"GBP",l:"🇬🇧 GBP"},{v:"BRL",l:"🇧🇷 BRL"}];
 const SIDEBAR_W = 200;
 const S = {
   app:   { minHeight:"100vh", background:"#0f1623", color:"#a8c0d6", fontFamily:"'Inter',system-ui,sans-serif", fontSize:13, display:"flex" },
@@ -3389,7 +3391,7 @@ function LineChart({ data, color="#4ade80", height=100 }) {
   );
 }
 
-function FormOp({ onGuardar, onCancelar, fechaDefault, titulo, color="#fb923c", opInicial }) {
+function FormOp({ onGuardar, onCancelar, fechaDefault, titulo, color="#fb923c", opInicial, refCruces }) {
   const [f, setF] = useState({
     tipo: opInicial?.tipo||"compra", moneda: opInicial?.moneda||"USD",
     monto: opInicial?.monto?String(opInicial.monto):"", moneda2: opInicial?.moneda2||"ARS",
@@ -3457,7 +3459,6 @@ function FormOp({ onGuardar, onCancelar, fechaDefault, titulo, color="#fb923c", 
       {titulo&&<div style={{fontSize:10,letterSpacing:3,color,marginBottom:12}}>{titulo}</div>}
       <div style={{marginBottom:12,maxWidth:150}}><Lbl>Hora</Lbl><Inp placeholder="14:30" value={f.hora} onChange={e=>sf("hora",e.target.value)}/></div>
       {f.tipo==="swap"&&(()=>{
-        const SWAP_MONEDAS = [{v:"USDT",l:"🟡 USDT"},{v:"EUR",l:"💶 EUR"},{v:"GBP",l:"🇬🇧 GBP"}];
         const cant = parse(f.swapCantidad||0);
         const tcDolar = parse(f.swapTCDolar||0);
         const tcMoneda = parse(f.swapTCMoneda||0);
@@ -3465,7 +3466,8 @@ function FormOp({ onGuardar, onCancelar, fechaDefault, titulo, color="#fb923c", 
         const usdBruto = cant * tcMoneda;
         const totalDesgl = swapDesglose.reduce((s,d)=>s+parse(d.monto||0),0);
         const diferenciaARS = totalARS - totalDesgl;
-        const gananciaUSD = f.swapDir==="vendo" ? (tcMoneda - 1) * cant : (1 - tcMoneda) * cant;
+        const refM = (f.swapMoneda||"USDT")==="USDT" ? 1 : (parse(refCruces?.[f.swapMoneda])||0);   // cruce de mercado (USD por unidad) del último cierre
+        const gananciaUSD = refM>0 ? (f.swapDir==="vendo" ? (tcMoneda - refM) * cant : (refM - tcMoneda) * cant) : null;
         return (
           <div>
             {/* Moneda y dirección */}
@@ -3503,10 +3505,10 @@ function FormOp({ onGuardar, onCancelar, fechaDefault, titulo, color="#fb923c", 
                     if(cant2>0&&tcD2>0&&ars2>0){
                       const usd2=ars2/tcD2;
                       const tcM2=usd2/cant2;
-                      sf("swapTCMoneda",tcM2.toFixed(4));
+                      sf("swapTCMoneda",tcM2.toFixed(6));
                     }
                   }}/>
-                {f.swapTCMoneda&&<div style={{fontSize:10,color:"#06b6d4",marginTop:2}}>TC: {parseFloat(f.swapTCMoneda).toFixed(4)} {f.swapMoneda||"USDT"}/USD</div>}
+                {f.swapTCMoneda&&<div style={{fontSize:10,color:"#06b6d4",marginTop:2}}>TC: {parseFloat(f.swapTCMoneda).toFixed((f.swapMoneda||"USDT")==="BRL"?5:4)} USD por {f.swapMoneda||"USDT"}{cant>0&&(f.swapMoneda||"USDT")!=="USDT"&&totalARS>0?" · ≈ $"+fmt(Math.round(totalARS/cant*100)/100)+" por "+f.swapMoneda:""}</div>}
               </div>
             </div>
             {/* Cliente */}
@@ -3521,7 +3523,7 @@ function FormOp({ onGuardar, onCancelar, fechaDefault, titulo, color="#fb923c", 
                   <div><div style={{color:"#6b7280",marginBottom:2}}>ARS totales</div><div style={{color:"#e2e8f0",fontWeight:700}}>${fmt(Math.round(totalARS))}</div></div>
                   <div><div style={{color:"#6b7280",marginBottom:2}}>USD leg 1</div><div style={{color:"#60a5fa",fontWeight:700}}>{fmt(Math.round(usdBruto))} USD</div></div>
                   <div><div style={{color:"#6b7280",marginBottom:2}}>{f.swapMoneda} leg 2</div><div style={{color:"#06b6d4",fontWeight:700}}>{fmt(cant)} {f.swapMoneda}</div></div>
-                  <div><div style={{color:"#6b7280",marginBottom:2}}>Ganancia</div><div style={{color:"#4ade80",fontWeight:700}}>{fmt(Math.round(gananciaUSD*100)/100)} USD</div></div>
+                  <div><div style={{color:"#6b7280",marginBottom:2}}>Ganancia vs mercado</div><div style={{color:gananciaUSD==null?"#6b7280":gananciaUSD>=0?"#4ade80":"#f87171",fontWeight:700}}>{gananciaUSD==null?"— (sin cruce en el cierre)":fmt(Math.round(gananciaUSD*100)/100)+" USD"}</div></div>
                 </div>
               </div>
             )}
@@ -4054,8 +4056,7 @@ function LoginScreen({ onLogin }) {
   );
 }
 
-function SwapForm({form, setF, clientes, swapDesglose, setSwapDesglose, fmt, parse, S, Lbl, Inp}) {
-  const SWAP_MONEDAS = [{v:"USDT",l:"🟡 USDT"},{v:"EUR",l:"💶 EUR"},{v:"GBP",l:"🇬🇧 GBP"}];
+function SwapForm({form, setF, clientes, swapDesglose, setSwapDesglose, fmt, parse, S, Lbl, Inp, refCruces}) {
   const cant = parse(form.swapCantidad||0);
   const tcD = parse(form.swapTCDolar||0);
   const tcM = parse(form.swapTCMoneda||0);
@@ -4063,7 +4064,8 @@ function SwapForm({form, setF, clientes, swapDesglose, setSwapDesglose, fmt, par
   const usdBruto = tcD>0&&totalARS>0 ? Math.round(totalARS/tcD*100)/100 : Math.round(cant*tcM*100)/100;
   const totalDesgl = swapDesglose.reduce((s,d)=>s+parse(d.monto||0),0);
   const diferenciaARS = totalARS - totalDesgl;
-  const gananciaUSD = form.swapDir==="vendo" ? (usdBruto - cant) : (cant - usdBruto);
+  const refM = (form.swapMoneda||"USDT")==="USDT" ? 1 : (parse(refCruces?.[form.swapMoneda])||0);   // cruce de mercado (USD por unidad) del último cierre
+  const gananciaUSD = refM>0 ? (form.swapDir==="vendo" ? (usdBruto - cant*refM) : (cant*refM - usdBruto)) : null;
 
   return (
     <div>
@@ -4103,10 +4105,10 @@ function SwapForm({form, setF, clientes, swapDesglose, setSwapDesglose, fmt, par
               if(cant2>0&&tcD2>0&&ars2>0){
                 const usd2=ars2/tcD2;
                 const tcM2=usd2/cant2;
-                setF("swapTCMoneda",tcM2.toFixed(4));
+                setF("swapTCMoneda",tcM2.toFixed(6));
               }
             }}/>
-          {form.swapTCMoneda&&<div style={{fontSize:10,color:"#06b6d4",marginTop:2}}>TC calculado: {parseFloat(form.swapTCMoneda).toFixed(4)} {form.swapMoneda||"USDT"}/USD</div>}
+          {form.swapTCMoneda&&<div style={{fontSize:10,color:"#06b6d4",marginTop:2}}>TC calculado: {parseFloat(form.swapTCMoneda).toFixed((form.swapMoneda||"USDT")==="BRL"?5:4)} USD por {form.swapMoneda||"USDT"}{cant>0&&(form.swapMoneda||"USDT")!=="USDT"&&totalARS>0?" · ≈ $"+fmt(Math.round(totalARS/cant*100)/100)+" por "+form.swapMoneda:""}</div>}
         </div>
       </div>
       {/* Cliente */}
@@ -4121,7 +4123,7 @@ function SwapForm({form, setF, clientes, swapDesglose, setSwapDesglose, fmt, par
             <div><div style={{color:"#6b7280",marginBottom:2}}>ARS totales</div><div style={{color:"#e2e8f0",fontWeight:700}}>${fmt(Math.round(totalARS))}</div></div>
             <div><div style={{color:"#6b7280",marginBottom:2}}>USD (leg 1)</div><div style={{color:"#60a5fa",fontWeight:700}}>{usdBruto} USD</div></div>
             <div><div style={{color:"#6b7280",marginBottom:2}}>{form.swapMoneda||"USDT"} (leg 2)</div><div style={{color:"#06b6d4",fontWeight:700}}>{cant}</div></div>
-            <div><div style={{color:"#6b7280",marginBottom:2}}>Ganancia</div><div style={{color:"#4ade80",fontWeight:700}}>{fmt(Math.round(gananciaUSD*100)/100)} USD</div></div>
+            <div><div style={{color:"#6b7280",marginBottom:2}}>Ganancia vs mercado</div><div style={{color:gananciaUSD==null?"#6b7280":gananciaUSD>=0?"#4ade80":"#f87171",fontWeight:700}}>{gananciaUSD==null?"— (sin cruce en el cierre)":fmt(Math.round(gananciaUSD*100)/100)+" USD"}</div></div>
           </div>
         </div>
       )}
@@ -5861,7 +5863,7 @@ function AppInterna({ usuario }) {
       {editandoOp&&(
         <div style={{position:"fixed",inset:0,background:"#000000cc",zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
           <div style={{width:"100%",maxWidth:560,maxHeight:"90vh",overflowY:"auto"}}>
-            <FormOp fechaDefault={hoy} titulo="EDITAR OPERACION DE HOY" color="#38bdf8" opInicial={editandoOp}
+            <FormOp refCruces={ultimoCierre?.cotizaciones} fechaDefault={hoy} titulo="EDITAR OPERACION DE HOY" color="#38bdf8" opInicial={editandoOp}
               onGuardar={(d)=>guardarEdicionOp(editandoOp,d)} onCancelar={()=>setEditandoOp(null)}/>
           </div>
         </div>
@@ -6690,6 +6692,7 @@ function AppInterna({ usuario }) {
                 </div>)}
                 {form.tipo==="swap"&&(
                   <SwapForm
+                    refCruces={ultimoCierre?.cotizaciones}
                     form={form} setF={setF}
                     clientes={clientes}
                     swapDesglose={swapDesglose} setSwapDesglose={setSwapDesglose}
@@ -8950,12 +8953,12 @@ function AppInterna({ usuario }) {
                     </div>
                     {histFecha&&histModo==="agregar"&&(
                       <div style={{marginTop:14}}>
-                        <FormOp fechaDefault={histFecha} titulo="NUEVA OPERACION EN FECHA PASADA" color="#fb923c" onGuardar={agregarOpHistorial} onCancelar={()=>setHistModo("ver")}/>
+                        <FormOp refCruces={ultimoCierre?.cotizaciones} fechaDefault={histFecha} titulo="NUEVA OPERACION EN FECHA PASADA" color="#fb923c" onGuardar={agregarOpHistorial} onCancelar={()=>setHistModo("ver")}/>
                       </div>
                     )}
                     {histEditando&&(
                       <div style={{marginTop:14}}>
-                        <FormOp fechaDefault={histFecha} titulo="EDITAR OPERACION" color="#38bdf8" opInicial={histEditando} onGuardar={(d)=>editarOpHistorial(histEditando,d)} onCancelar={()=>setHistEditando(null)}/>
+                        <FormOp refCruces={ultimoCierre?.cotizaciones} fechaDefault={histFecha} titulo="EDITAR OPERACION" color="#38bdf8" opInicial={histEditando} onGuardar={(d)=>editarOpHistorial(histEditando,d)} onCancelar={()=>setHistEditando(null)}/>
                       </div>
                     )}
                   </Card>
