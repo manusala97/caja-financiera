@@ -4442,7 +4442,7 @@ function AppInterna({ usuario }) {
             console.log("TRESOR saldo ARS calculado:",salARS);
           }
           setClientes(sortClientes(cls).map(c=>({
-          id:c.id, nombre:c.nombre, apellido:c.apellido, socio:c.socio, oculto:c.oculto||false, moroso:c.moroso||false,
+          id:c.id, nombre:c.nombre, apellido:c.apellido, socio:c.socio, oculto:c.oculto||false, moroso:c.moroso||false, comPct:Number(c.comision_pct)||0,
           movimientos:(movs||[]).filter(m=>Number(m.cliente_id)===Number(c.id)).map(m=>({
             id:m.id, hora:m.hora, fecha:m.fecha, tipo:m.tipo,
             moneda:m.moneda, monto:Number(m.monto), nota:m.nota,
@@ -7101,6 +7101,15 @@ function AppInterna({ usuario }) {
                         <button title={c.oculto?"Mostrar en Posición":"Ocultar en Posición"} onClick={async e=>{e.stopPropagation();const nuevo=!c.oculto;await SB.from("clientes").update({oculto:nuevo}).eq("id",c.id);setClientes(p=>p.map(x=>x.id===c.id?{...x,oculto:nuevo}:x));notify(nuevo?"Oculto en Posición":"Visible en Posición");}}
                           style={{width:22,height:22,borderRadius:4,background:c.oculto?"rgba(248,113,113,0.1)":"transparent",border:"1px solid "+(c.oculto?"#f87171":"#374151"),color:c.oculto?"#f87171":"#4b5563",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>
                           {c.oculto?"👁":"○"}
+                        </button>
+                        <button title={c.comPct>0?"Cobramos "+c.comPct+"% de comisión (tocar para cambiar)":"Marcar que le cobramos comisión a esta cuenta"} onClick={async e=>{e.stopPropagation();
+                          const txt=window.prompt("% de comisión que le cobramos a "+c.nombre+" (ej: 2). 0 = no le cobramos:",String(c.comPct||0)); if(txt===null) return;
+                          const v=parseFloat(String(txt).replace(",",".")); if(isNaN(v)||v<0){notify("Valor inválido",false);return;}
+                          const {error}=await SB.from("clientes").update({comision_pct:v}).eq("id",c.id);
+                          if(error){notify("No se pudo guardar (¿falta correr el SQL de comision_pct?)",false);return;}
+                          setClientes(p=>p.map(x=>x.id===c.id?{...x,comPct:v}:x)); notify(v>0?"Comisión "+v+"% asignada":"Cuenta sin comisión");}}
+                          style={{height:22,minWidth:22,padding:"0 5px",borderRadius:4,background:c.comPct>0?"rgba(34,211,238,0.15)":"transparent",border:"1px solid "+(c.comPct>0?"#22d3ee":"#374151"),color:c.comPct>0?"#22d3ee":"#4b5563",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>
+                          {c.comPct>0?c.comPct+"%":"%"}
                         </button>
                         <button title={c.moroso?"Quitar moroso":"Marcar moroso"} onClick={async e=>{e.stopPropagation();const nuevo=!c.moroso;await SB.from("clientes").update({moroso:nuevo}).eq("id",c.id);setClientes(p=>p.map(x=>x.id===c.id?{...x,moroso:nuevo}:x));notify(nuevo?"⚠️ Marcado como moroso":"✓ Quitado de morosos");}}
                           style={{width:22,height:22,borderRadius:4,background:c.moroso?"rgba(248,113,113,0.15)":"transparent",border:"1px solid "+(c.moroso?"#f87171":"#374151"),color:c.moroso?"#f87171":"#4b5563",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>
@@ -10489,23 +10498,23 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
             // comisiones cargadas en los últimos 30 días: debe (nos deben) = ingreso nuestro; haber (les debemos) = costo
             let com30=0, comCosto30=0;
             (c.movimientos||[]).forEach(mv=>{ if(!mv.fecha||mv.fecha<hace30||!esComision(mv.nota)) return; const u=aUSD(mv.moneda,Number(mv.monto)||0); if(mv.tipo==="ingreso_transf"||mv.tipo==="ingreso_dep") comCosto30+=u; else com30+=u; });
-            return {c, net, det, com30, comCosto30, nombre:((c.nombre||"")+" "+(c.apellido||"")).trim()||"Cliente"};
+            return {c, net, det, com30, comCosto30, comPct:c.comPct||0, nombre:((c.nombre||"")+" "+(c.apellido||"")).trim()||"Cliente"};
           });
           // agrupar cuentas de una misma contraparte
           const grupos = {}; const ccTodos = [];
           ccTodos0.forEach(x=>{
             const g = GRUPOS_CONTRAPARTE.find(g=>g.re.test(x.nombre));
             if(!g){ ccTodos.push(x); return; }
-            const o = grupos[g.k] || (grupos[g.k] = {c:{id:"g:"+g.k, moroso:false}, nombre:g.k+" (grupo)", net:0, det:[], com30:0, comCosto30:0});
-            o.net+=x.net; o.com30+=x.com30; o.comCosto30+=x.comCosto30; o.c.moroso = o.c.moroso || !!x.c.moroso;
+            const o = grupos[g.k] || (grupos[g.k] = {c:{id:"g:"+g.k, moroso:false}, nombre:g.k+" (grupo)", net:0, det:[], com30:0, comCosto30:0, comPct:0});
+            o.net+=x.net; o.comPct=Math.max(o.comPct,x.comPct||0); o.com30+=x.com30; o.comCosto30+=x.comCosto30; o.c.moroso = o.c.moroso || !!x.c.moroso;
             if(Math.abs(x.net)>1) o.det.push(x.nombre+": "+usd0(x.net));
           });
           Object.values(grupos).forEach(o=>ccTodos.push(o));
           const ccCli = ccTodos.filter(x=>Math.abs(x.net)>1);
           const comIngreso30 = ccTodos.reduce((a,x)=>a+x.com30,0);
           const deudores = ccCli.filter(x=>x.net>0&&!x.c.moroso).sort((a,b)=>b.net-a.net);
-          const deudoresTasa = deudores.filter(x=>x.com30>0);
-          const deudoresSin = deudores.filter(x=>!(x.com30>0));
+          const deudoresTasa = deudores.filter(x=>x.comPct>0);
+          const deudoresSin = deudores.filter(x=>!(x.comPct>0));
           const morosos  = ccCli.filter(x=>x.net>0&&x.c.moroso).sort((a,b)=>b.net-a.net);
           const acreedores = ccCli.filter(x=>x.net<0).sort((a,b)=>a.net-b.net);
           const ccPorCobrar = deudores.reduce((a,x)=>a+x.net,0);
@@ -10539,7 +10548,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           const usos = [
             {k:"caja", l:"Caja física", sub:"efectivo y bancos, todas las monedas", v:cajaPos, c:"#34d399"},
             {k:"cc", l:"Crédito sin comisión", sub:"cuentas que nos deben y no pagan nada", v:ccSin, c:"#60a5fa"},
-            {k:"cct", l:"Crédito que paga comisión", sub:"cuentas a las que cobramos comisión (últimos 30 días)", v:ccTasa, c:"#22d3ee"},
+            {k:"cct", l:"Crédito que paga comisión", sub:"cuentas marcadas con comisión (botón % en la ficha)", v:ccTasa, c:"#22d3ee"},
             {k:"mor", l:"Morosos", sub:"deuda de cuentas marcadas morosas", v:ccMorosos, c:"#a78bfa"},
             {k:"che", l:"Cartera de cheques", sub:"financiamiento con cheques", v:chUSD, c:"#f87171"},
           ];
@@ -10612,7 +10621,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
               <div style={{textAlign:"right",fontSize:12,fontFamily:mono,color:"#e8edf5"}}>{usd0(r.usd)}</div>
             </div>
           ));
-          const cuentasRows=(arr)=>arr.slice(0,15).map(x=>({k:x.c.id,name:x.nombre,sub:x.det.join(" · "),usd:Math.abs(x.net),tag:x.c.moroso?"MOROSO":(x.com30>0?"COBRAMOS "+usd0(x.com30)+" EN 30 DÍAS":(x.comCosto30>0?"PAGAMOS "+usd0(x.comCosto30)+" EN 30 DÍAS":""))}));
+          const cuentasRows=(arr)=>arr.slice(0,15).map(x=>({k:x.c.id,name:x.nombre,sub:x.det.join(" · "),usd:Math.abs(x.net),tag:x.c.moroso?"MOROSO":(x.comPct>0?"COBRAMOS "+x.comPct+"%"+(x.com30>0?" · "+usd0(x.com30)+" en 30 días":""):(x.comCosto30>0?"PAGAMOS "+usd0(x.comCosto30)+" EN 30 DÍAS":""))}));
 
           // detalle de la porción elegida
           const detalle=()=>{
@@ -10620,10 +10629,10 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
             const k=selItem.k;
             if(k==="caja") return (<div>{titulo("Caja física · "+usd0(cajaPos),"Saldo de cada moneda y su equivalente en USD (pesos al blue, otras monedas al cierre).")}
               {filasBarras(cajaFilas.map(x=>({k:x.m.id,name:x.m.id,sub:(monLabel[x.m.id]||"")+fmt(Math.round(x.v)),usd:Math.abs(x.usd)})),"#34d399",Math.max(1,...cajaFilas.map(x=>Math.abs(x.usd))))}</div>);
-            if(k==="cc") return (<div>{titulo("Crédito sin comisión · "+usd0(ccSin)+" en "+deudoresSin.length+" cuentas","Cuentas que nos deben y a las que no les cargamos ninguna comisión en los últimos 30 días: financian a clientes gratis. Es la parte que más conviene mirar. Neto por cuenta, de mayor a menor.")}
+            if(k==="cc") return (<div>{titulo("Crédito sin comisión · "+usd0(ccSin)+" en "+deudoresSin.length+" cuentas","Cuentas que nos deben y no tienen comisión marcada: financian a clientes gratis. Es la parte que más conviene mirar. Neto por cuenta, de mayor a menor.")}
               {filasBarras(cuentasRows(deudoresSin),"#60a5fa",deudoresSin[0]?.net||1)}{deudoresSin.length>15&&<div style={{fontSize:10,color:"#4b6585",marginTop:6}}>y {deudoresSin.length-15} cuentas más.</div>}</div>);
-            if(k==="cct") return (<div>{titulo("Crédito que paga comisión · "+usd0(ccTasa)+" en "+deudoresTasa.length+" cuentas","Se detecta solo: cuentas a las que les cargaron una comisión en los últimos 30 días. En total cobramos "+usd0(ingresoMes)+" de comisiones en ese período (todas las cuentas)"+(costoMes>0?" y pagamos "+usd0(costoMes):"")+".")}
-              {deudoresTasa.length===0?<div style={{fontSize:12,color:"#64748b"}}>Ninguna cuenta con saldo a favor tuvo comisiones en los últimos 30 días.</div>:filasBarras(cuentasRows(deudoresTasa),"#22d3ee",deudoresTasa[0]?.net||1)}</div>);
+            if(k==="cct") return (<div>{titulo("Crédito que paga comisión · "+usd0(ccTasa)+" en "+deudoresTasa.length+" cuentas","Cuentas que marcaste con el botón % en la ficha del cliente. Comisiones cargadas en la CC en los últimos 30 días (todas las cuentas): "+usd0(ingresoMes)+" de comisiones en ese período (todas las cuentas)"+(costoMes>0?" y pagamos "+usd0(costoMes):"")+".")}
+              {deudoresTasa.length===0?<div style={{fontSize:12,color:"#64748b"}}>Ninguna cuenta marcada todavía: usá el botón % en la ficha del cliente.</div>:filasBarras(cuentasRows(deudoresTasa),"#22d3ee",deudoresTasa[0]?.net||1)}</div>);
             if(k==="mor") return (<div>{titulo("Morosos · "+usd0(ccMorosos),"Cuentas marcadas como morosas. Es plata que hoy no cuenta como cobrable.")}
               {morosos.length===0?<div style={{fontSize:12,color:"#64748b"}}>No hay morosos marcados.</div>:filasBarras(cuentasRows(morosos),"#a78bfa",morosos[0]?.net||1)}</div>);
             if(k==="apal") return (<div>{titulo("Apalancamiento · "+usd0(apal)+" en "+acreedores.length+" cuentas","Cuentas a las que les debemos, neto en USD: se descuenta lo que ellas nos deben en otras monedas. Hoy sin costo de tasa: se devuelve el mismo monto.")}
