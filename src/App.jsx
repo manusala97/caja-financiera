@@ -7589,11 +7589,11 @@ function AppInterna({ usuario }) {
                               return s+(ing?-Number(mv.monto):Number(mv.monto));
                             },0);
                             const saldoInicial=saldo;
-                            html+=`<h2>${monId}</h2><table><thead><tr><th>FECHA</th><th>CONCEPTO</th><th>NOTA</th><th style="text-align:right">DEBE</th><th style="text-align:right">HABER</th><th style="text-align:right">SALDO</th></tr></thead><tbody>`;
+                            html+=`<h2>${monId}</h2><table><thead><tr><th>FECHA</th>${exportCC.sinConcepto?"":"<th>CONCEPTO</th>"}${exportCC.sinNota?"":"<th>NOTA</th>"}<th style="text-align:right">DEBE</th><th style="text-align:right">HABER</th><th style="text-align:right">SALDO</th></tr></thead><tbody>`;
                             // Fila de saldo inicial si hay rango
                             if(exportCC.desde&&saldoInicial!==0){
                               const sc=saldoInicial>-1?"saldo-pos":"saldo-neg";
-                              html+=`<tr style="background:#f9f9f9"><td colspan="5" style="color:#888;font-style:italic">Saldo anterior al ${exportCC.desde}</td><td style="text-align:right" class="${sc}">${saldoInicial>-1?"+":""}${mon?.simbolo||""}${saldoInicial.toLocaleString("es-AR")}</td></tr>`;
+                              html+=`<tr style="background:#f9f9f9"><td colspan="${3+(exportCC.sinConcepto?0:1)+(exportCC.sinNota?0:1)}" style="color:#888;font-style:italic">Saldo anterior al ${exportCC.desde}</td><td style="text-align:right" class="${sc}">${saldoInicial>-1?"+":""}${mon?.simbolo||""}${saldoInicial.toLocaleString("es-AR")}</td></tr>`;
                             }
                             movsMon.forEach(mv=>{
                               const ing=mv.tipo==="ingreso_transf"||mv.tipo==="ingreso_dep";
@@ -7602,7 +7602,7 @@ function AppInterna({ usuario }) {
                               const haber=ing?`<span class="haber">${mon?.simbolo||""}${mv.monto.toLocaleString("es-AR")}</span>`:"";
                               const sClass=saldo>-1?"saldo-pos":"saldo-neg";
                               const labelMap={ingreso_transf:"Depósito",ingreso_dep:"Depósito",retiro_transf:"Retiro",retiro_efectivo:"Retiro efectivo"};
-                              html+=`<tr><td>${mv.fecha||""}</td><td>${labelMap[mv.tipo]||mv.tipo}</td><td style="color:#888">${mv.nota||""}</td><td style="text-align:right">${debe}</td><td style="text-align:right">${haber}</td><td style="text-align:right" class="${sClass}">${saldo>-1?"+":""}${mon?.simbolo||""}${saldo.toLocaleString("es-AR")}</td></tr>`;
+                              html+=`<tr><td>${mv.fecha||""}</td>${exportCC.sinConcepto?"":`<td>${labelMap[mv.tipo]||mv.tipo}</td>`}${exportCC.sinNota?"":`<td style="color:#888">${mv.nota||""}</td>`}<td style="text-align:right">${debe}</td><td style="text-align:right">${haber}</td><td style="text-align:right" class="${sClass}">${saldo>-1?"+":""}${mon?.simbolo||""}${saldo.toLocaleString("es-AR")}</td></tr>`;
                             });
                             const sClass=saldo>-1?"saldo-pos":"saldo-neg";
                             html+=`</tbody></table><div class="saldo-final ${sClass}">Saldo final: ${saldo>-1?"Me debe":"Le debo"} ${mon?.simbolo||""}${Math.abs(saldo).toLocaleString("es-AR")} ${monId}</div>`;
@@ -7615,6 +7615,18 @@ function AppInterna({ usuario }) {
                         }} style={{padding:"8px 14px",borderRadius:6,background:"rgba(99,102,241,0.2)",border:"1px solid #6366f1",color:"#a5b4fc",fontFamily:"inherit",fontSize:11,fontWeight:700,cursor:"pointer"}}>
                           Generar PDF
                         </button>
+                      </div>
+                      <div style={{marginTop:10}}>
+                        <div style={{fontSize:9,letterSpacing:2,color:"#6366f1",marginBottom:6}}>COLUMNAS A MOSTRAR EN EL PDF</div>
+                        <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+                          {[{k:"sinConcepto",l:"Concepto (Depósito / Retiro)"},{k:"sinNota",l:"Nota (detalle de la operación o comisión)"}].map(o=>(
+                            <label key={o.k} style={{display:"flex",alignItems:"center",gap:6,fontSize:11,color:"#a5b4fc",cursor:"pointer"}}>
+                              <input type="checkbox" checked={!exportCC[o.k]} onChange={()=>setExportCC(x=>({...x,[o.k]:!x[o.k]}))}/>
+                              {o.l}
+                            </label>
+                          ))}
+                        </div>
+                        {exportCC.sinNota&&<div style={{fontSize:9,color:"#64748b",marginTop:4}}>El PDF sale sin la nota: el cliente ve fecha, debe, haber y saldo.</div>}
                       </div>
                       <div style={{fontSize:9,color:"#334155",marginTop:6}}>Deja vacío para exportar todo el historial</div>
                     </div>
