@@ -4219,6 +4219,80 @@ function AppInterna({ usuario }) {
   const [clienteActivo, setClienteActivo] = useState(null);
   const [fact, setFact] = useState({ objetivo:"", meses:{} });
   const [posOvr, setPosOvr] = useState({});
+  const [carVista, setCarVista] = useState("tabla");
+  const [carSoloId, setCarSoloId] = useState(null);
+  const [carF, setCarF] = useState({cli:"",tramo:"todos",endoso:"todos",estado:"pend"});
+  const [carSort, setCarSort] = useState({k:"fv",dir:1});
+  const renderCarteraTabla = () => {
+    const hoyL = new Date().toLocaleDateString("sv-SE");
+    const cot = parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0;
+    const toUSD = (v)=> cot>0 ? "USD "+fmt(Math.round(v/cot)) : "";
+    const filas = (diferidos||[]).map(d=>{
+      const fv=d.fechaAcr||d.fechaCobro||""; const dias=fv?Math.round((new Date(fv)-new Date(hoyL))/86400000):0;
+      const te=teDif(d); const conMg=!d.manual&&(d.mFinal||0)>0;
+      const desc=conMg?d.nominal-d.mFinal:null; const costo=d.nominal*te/100; const neto=conMg?valorDif(d)-d.mFinal:null;
+      return {d, nominalN:d.nominal, cli:(d.cliente||"").trim()||"Sin cliente", fv, dias, te, desc, costo, neto, pagado:conMg?d.mFinal:null, valor:valorDif(d)};
+    });
+    const clis=[...new Set(filas.map(f=>f.cli))].sort((a,b)=>a.localeCompare(b));
+    const pasa=(f)=>{
+      if(carF.estado==="pend"&&f.d.cobrado) return false; if(carF.estado==="cob"&&!f.d.cobrado) return false;
+      if(carF.cli&&f.cli!==carF.cli) return false;
+      if(carF.tramo==="venc"&&!(f.dias<=0)) return false; if(carF.tramo==="7"&&!(f.dias>0&&f.dias<=7)) return false;
+      if(carF.tramo==="30"&&!(f.dias>7&&f.dias<=30)) return false; if(carF.tramo==="mas"&&!(f.dias>30)) return false;
+      if(carF.endoso==="con"&&!(f.te>0)) return false; if(carF.endoso==="sin"&&!(f.te===0)) return false;
+      return true;
+    };
+    const vis=filas.filter(pasa).sort((a,b)=>{ const k=carSort.k; const va=a[k]===null||a[k]===undefined?-Infinity:a[k]; const vb=b[k]===null||b[k]===undefined?-Infinity:b[k]; const c=(typeof va==="string")?va.localeCompare(vb):(va-vb); return c*carSort.dir; });
+    const sum=(fn)=>vis.reduce((x,f)=>x+(fn(f)||0),0);
+    const nom=sum(f=>f.d.nominal), pag=sum(f=>f.pagado), desc=sum(f=>f.desc), costo=sum(f=>f.costo), neto=sum(f=>f.neto);
+    const plazo=nom>0?vis.reduce((x,f)=>x+Math.max(0,f.dias)*f.d.nominal,0)/nom:0;
+    const sem=vis.filter(f=>!f.d.cobrado&&f.dias<=7);
+    const semNom=sem.reduce((x,f)=>x+f.d.nominal,0);
+    const kpi=(l,v,sub,c)=>(<div style={{padding:"9px 13px",borderRadius:8,background:"#0d1117",border:"1px solid #1f2937",minWidth:130,flex:"1 1 130px"}}><div style={{fontSize:9,letterSpacing:1.2,color:"#6b7280",textTransform:"uppercase"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:c||"#e2e8f0",fontFamily:"monospace",marginTop:2}}>{v}</div>{sub&&<div style={{fontSize:10,color:"#6b7280",marginTop:1}}>{sub}</div>}</div>);
+    const sel={background:"#0d1117",border:"1px solid #374151",borderRadius:5,padding:"4px 8px",color:"#cbd5e1",fontSize:11,fontFamily:"inherit"};
+    const th=(k,l,al)=>(<th key={k} onClick={()=>setCarSort(s=>({k,dir:s.k===k?-s.dir:1}))} style={{padding:"6px 8px",textAlign:al||"right",fontSize:9,letterSpacing:1,color:carSort.k===k?"#c084fc":"#6b7280",textTransform:"uppercase",cursor:"pointer",whiteSpace:"nowrap",borderBottom:"1px solid #1f2937"}}>{l}{carSort.k===k?(carSort.dir>0?" ▲":" ▼"):""}</th>);
+    const td={padding:"6px 8px",textAlign:"right",fontSize:12,fontFamily:"monospace",borderBottom:"1px solid #111827",whiteSpace:"nowrap"};
+    return (<div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
+        {kpi("Cheques",String(vis.length),carF.estado==="pend"?"pendientes":carF.estado==="cob"?"cobrados":"todos")}
+        {kpi("Nominal","$"+fmt(Math.round(nom)),toUSD(nom))}
+        {kpi("Pagamos al cliente","$"+fmt(Math.round(pag)),toUSD(pag))}
+        {kpi("Descuento cobrado","$"+fmt(Math.round(desc)),nom>0?(desc/nom*100).toFixed(2)+"% del nominal":"","#34d399")}
+        {kpi("Endoso (nos descuentan)","-$"+fmt(Math.round(costo)),nom>0?(costo/nom*100).toFixed(2)+"% del nominal":"","#f87171")}
+        {kpi("Ganancia neta","$"+fmt(Math.round(neto)),toUSD(neto),neto>=0?"#34d399":"#f87171")}
+        {kpi("Plazo medio",Math.round(plazo)+" días","ponderado por monto")}
+        {kpi("Vence en 7 días o antes","$"+fmt(Math.round(semNom)),sem.length+" cheque(s)","#f59e0b")}
+      </div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:10,alignItems:"center"}}>
+        <select value={carF.estado} onChange={e=>setCarF(f=>({...f,estado:e.target.value}))} style={sel}><option value="pend">Pendientes</option><option value="cob">Cobrados</option><option value="todos">Todos</option></select>
+        <select value={carF.cli} onChange={e=>setCarF(f=>({...f,cli:e.target.value}))} style={sel}><option value="">Todos los clientes</option>{clis.map(c=>(<option key={c} value={c}>{c}</option>))}</select>
+        <select value={carF.tramo} onChange={e=>setCarF(f=>({...f,tramo:e.target.value}))} style={sel}><option value="todos">Todo vencimiento</option><option value="venc">Vencidos / hoy</option><option value="7">1 a 7 días</option><option value="30">8 a 30 días</option><option value="mas">Más de 30 días</option></select>
+        <select value={carF.endoso} onChange={e=>setCarF(f=>({...f,endoso:e.target.value}))} style={sel}><option value="todos">Con y sin endoso</option><option value="con">Con endoso</option><option value="sin">Sin endoso (0%)</option></select>
+        <span style={{fontSize:10,color:"#6b7280"}}>Tocá un título de columna para ordenar. Endoso vacío = {TASA_ENDOSO_DEFAULT}% por defecto.</span>
+      </div>
+      <div style={{overflowX:"auto",border:"1px solid #1f2937",borderRadius:8}}>
+        <table style={{width:"100%",borderCollapse:"collapse"}}>
+          <thead><tr>{th("cli","Cliente","left")}{th("fv","Vence","left")}{th("dias","Días")}{th("nominalN","Nominal")}{th("pagado","Pagamos")}{th("desc","Descuento")}{th("te","Endoso %")}{th("costo","Endoso $")}{th("neto","Neto")}<th style={{borderBottom:"1px solid #1f2937"}}/></tr></thead>
+          <tbody>
+            {vis.length===0&&<tr><td colSpan={10} style={{...td,textAlign:"center",color:"#64748b",fontFamily:"inherit"}}>Sin cheques con estos filtros</td></tr>}
+            {vis.map(f=>{ const col=f.d.cobrado?"#6b7280":f.dias<=0?"#f43f5e":f.dias<=3?"#f59e0b":"#e2e8f0";
+              return (<tr key={f.d.id}>
+                <td style={{...td,textAlign:"left",fontFamily:"inherit",color:"#e2e8f0"}}>{f.cli}{f.d.manual&&<span style={{fontSize:8,color:"#c084fc",marginLeft:6}}>MANUAL</span>}{f.d.cobrado&&<span style={{fontSize:8,color:"#6b7280",marginLeft:6}}>COBRADO</span>}</td>
+                <td style={{...td,textAlign:"left",color:col}}>{f.fv||"—"}</td>
+                <td style={{...td,color:col}}>{f.d.cobrado?"—":f.dias<=0?"hoy/venc.":f.dias}</td>
+                <td style={td}>${fmt(f.d.nominal)}</td>
+                <td style={td}>{f.pagado!==null?"$"+fmt(Math.round(f.pagado)):"—"}</td>
+                <td style={{...td,color:"#34d399"}}>{f.desc!==null?"$"+fmt(Math.round(f.desc)):"—"}</td>
+                <td style={td}>{f.te}%{String(f.d.tasaEndoso||"").trim()===""&&<span style={{fontSize:8,color:"#6b7280"}}> def.</span>}</td>
+                <td style={{...td,color:"#f87171"}}>-${fmt(Math.round(f.costo))}</td>
+                <td style={{...td,color:f.neto===null?"#6b7280":f.neto>=0?"#34d399":"#f87171"}}>{f.neto!==null?"$"+fmt(Math.round(f.neto)):"—"}</td>
+                <td style={{...td,textAlign:"center"}}>{!f.d.cobrado&&<button onClick={()=>{setCarSoloId(f.d.id);setCarVista("tarjetas");}} style={{padding:"3px 9px",borderRadius:5,background:"transparent",border:"1px solid #4ade80",color:"#4ade80",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>Abrir</button>}</td>
+              </tr>);})}
+          </tbody>
+        </table>
+      </div>
+    </div>);
+  };
   const [tradeHist, setTradeHist] = useState([]);
   const [diaId, setDiaId] = useState(null);
   const [cajaCerrada, setCajaCerrada] = useState(false);
@@ -6868,7 +6942,11 @@ function AppInterna({ usuario }) {
         {pant==="cartera"&&(
           <div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
-              <div style={{fontSize:10,letterSpacing:3,color:"#c084fc"}}>CARTERA DE DIFERIDOS</div>
+              <div style={{display:"flex",alignItems:"center",gap:12}}>
+                <div style={{fontSize:10,letterSpacing:3,color:"#c084fc"}}>CARTERA DE DIFERIDOS</div>
+                {[["tabla","Resumen"],["tarjetas","Cobrar / editar"]].map(([k,l])=>(<button key={k} onClick={()=>{setCarVista(k); if(k==="tabla") setCarSoloId(null);}} style={{padding:"4px 11px",borderRadius:5,background:carVista===k?"rgba(192,132,252,0.18)":"transparent",border:"1px solid "+(carVista===k?"#c084fc":"#374151"),color:carVista===k?"#c084fc":"#6b7280",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>))}
+                {carVista==="tarjetas"&&carSoloId!==null&&<button onClick={()=>setCarSoloId(null)} style={{padding:"4px 11px",borderRadius:5,background:"transparent",border:"1px solid #f59e0b",color:"#f59e0b",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>Ver todos</button>}
+              </div>
               <button onClick={()=>setMostrarFormDif(v=>!v)} style={{padding:"7px 14px",borderRadius:6,background:mostrarFormDif?"#1c0a0a":"#0a0a1a",border:"1px solid "+(mostrarFormDif?"#f43f5e":"#c084fc"),color:mostrarFormDif?"#f87171":"#c084fc",fontFamily:"inherit",fontSize:11,fontWeight:700,cursor:"pointer"}}>
                 {mostrarFormDif?"Cancelar":"+ Cheque a cobrar"}
               </button>
@@ -6898,8 +6976,10 @@ function AppInterna({ usuario }) {
                 </button>
               </Card>
             )}
+            {carVista==="tabla"&&renderCarteraTabla()}
+            {carVista==="tarjetas"&&(<>
             {diferidos.filter(d=>!d.cobrado).length===0&&<div style={{color:"#64748b",fontSize:12}}>Sin diferidos pendientes</div>}
-            {[...diferidos.filter(d=>!d.cobrado)].sort((a,b)=>a.fechaAcr?.localeCompare(b.fechaAcr)).map(d=>{
+            {[...diferidos.filter(d=>!d.cobrado&&(carSoloId===null||d.id===carSoloId))].sort((a,b)=>a.fechaAcr?.localeCompare(b.fechaAcr)).map(d=>{
               const dr=diasEntre(hoy,d.fechaAcr),venc=dr===0,urg=dr<=3&&!venc;
               return (
                 <Card key={d.id} sx={{marginBottom:9,border:"1px solid "+(venc?"#f43f5e":urg?"#f59e0b":"#c084fc33")}}>
@@ -7044,6 +7124,7 @@ function AppInterna({ usuario }) {
                 </Card>
               );
             })}
+            </>)}
           </div>
         )}
 
@@ -10660,7 +10741,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
                 <div style={{fontSize:11,color:"#8fb0d0",marginTop:8,lineHeight:1.6}}>
                   {mgLista.map(g=>(<div key={g.te}>{g.te>0?"Endoso "+g.te+"%":"Sin endoso (cobramos el nominal completo)"}: {g.n} cheque(s) · {usd0(aUSD("ARS",g.nom))} nominal · ganancia neta <b style={{color:g.neto>=0?"#34d399":"#f87171"}}>{usd0(aUSD("ARS",g.neto))}</b></div>))}
                 </div>
-                <div style={{fontSize:10,color:"#4b6585",marginTop:6}}>El endoso se carga en cada cheque ("tasa endoso"); si está vacío se asume que no nos descuentan nada al depositarlo.</div>
+                <div style={{fontSize:10,color:"#4b6585",marginTop:6}}>El endoso se carga en cada cheque ("tasa endoso"). Si está vacío se asume 1,9%; poné 0 si no nos descuentan nada.</div>
               </div>)}
               {filasBarras(clis.slice(0,12).map(o=>({k:o.cli,name:o.cli,sub:o.n+" cheque(s) · vence "+(o.prox!=="9999"?o.prox:"—")+(o.ult&&o.ult!==o.prox?" a "+o.ult:""),usd:o.usd})),"#f87171",clis[0]?.usd||1)}</div>);
             if(k==="propio") return (<div>{titulo("Capital propio · "+usd0(patrimonio),"Es lo que queda si se devuelve todo el apalancamiento con lo que tienen invertido.")}
