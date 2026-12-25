@@ -10529,6 +10529,15 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           const pend = diferidos.filter(d=>!d.cobrado);
           const valorCh = (d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0 ? d.nominal*(1-te/100) : (d.mFinal||d.nominal); };
           const chs = pend.map(d=>{ const fv=d.fechaAcr||d.fechaCobro||""; const dias=fv?diasEntre(hoy,fv):0; const v=valorCh(d); return {d, v, usd:aUSD("ARS",v), dias, fv, cli:(d.cliente||"").trim()||"Sin cliente"}; });
+          // margen de cheques: lo que le descontamos al cliente vs lo que nos descuenta quien nos lo cobra (endoso)
+          const pendMg = pend.filter(d=>!d.manual && (d.mFinal||0)>0 && (d.nominal||0)>0);
+          const mgNom = pendMg.reduce((a,d)=>a+d.nominal,0);
+          const mgDesc = pendMg.reduce((a,d)=>a+(d.nominal-d.mFinal),0);
+          const mgCosto = pendMg.reduce((a,d)=>{ const te=parse(d.tasaEndoso||"0"); return a+(te>0?d.nominal*te/100:0); },0);
+          const mgNeto = mgDesc-mgCosto;
+          const mgGrupos = {};
+          pendMg.forEach(d=>{ const te=parse(d.tasaEndoso||"0")||0; const o=mgGrupos[te]||(mgGrupos[te]={te,n:0,nom:0,neto:0}); o.n++; o.nom+=d.nominal; o.neto+=(d.nominal*(1-te/100))-d.mFinal; });
+          const mgLista = Object.values(mgGrupos).sort((x,y)=>y.nom-x.nom);
           const chARS = chs.reduce((a,x)=>a+x.v,0);
           const chUSD = chs.reduce((a,x)=>a+x.usd,0);
           const plazoProm = chARS>0 ? chs.reduce((a,x)=>a+x.dias*x.v,0)/chARS : 0;
@@ -10644,6 +10653,18 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
               <div style={{display:"flex",flexWrap:"wrap",gap:"4px 18px",marginBottom:12}}>
                 {tramos.filter(t=>t.n>0).map(t=>(<span key={t.l} style={{fontSize:11,color:"#c9d6e6"}}><span style={{display:"inline-block",width:9,height:9,borderRadius:2,background:t.c,marginRight:6}}/>{t.l}: <b style={{fontFamily:mono}}>{usd0(t.usd)}</b> <span style={{color:"#6b8aad"}}>({t.n})</span></span>))}
               </div>
+              {mgNom>0&&(<div style={{marginBottom:14,padding:"10px 12px",borderRadius:8,background:"rgba(52,211,153,0.06)",border:"1px solid rgba(52,211,153,0.2)"}}>
+                <div style={{fontSize:10,letterSpacing:1.4,color:"#8fb0d0",textTransform:"uppercase",fontWeight:700,marginBottom:6}}>Lo que ganamos con estos cheques ({pendMg.length})</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr auto auto",gap:"4px 16px",fontSize:12.5,color:"#c9d6e6"}}>
+                  <span>Descuento que le cobramos al cliente</span><span style={{textAlign:"right",fontFamily:mono,color:"#34d399"}}>{usd0(aUSD("ARS",mgDesc))}</span><span style={{textAlign:"right",fontFamily:mono,color:"#6b8aad"}}>{(mgDesc/mgNom*100).toFixed(2)}% del nominal</span>
+                  <span>Lo que nos descuentan al cobrarlos (endoso)</span><span style={{textAlign:"right",fontFamily:mono,color:"#f87171"}}>-{usd0(aUSD("ARS",mgCosto))}</span><span style={{textAlign:"right",fontFamily:mono,color:"#6b8aad"}}>{(mgCosto/mgNom*100).toFixed(2)}% del nominal</span>
+                  <span style={{fontWeight:700,color:"#e8edf5",borderTop:"1px solid rgba(99,160,255,0.2)",paddingTop:4}}>Ganancia neta esperada</span><span style={{textAlign:"right",fontWeight:800,fontFamily:mono,color:mgNeto>=0?"#34d399":"#f87171",borderTop:"1px solid rgba(99,160,255,0.2)",paddingTop:4}}>{usd0(aUSD("ARS",mgNeto))}</span><span style={{textAlign:"right",fontFamily:mono,color:"#6b8aad",borderTop:"1px solid rgba(99,160,255,0.2)",paddingTop:4}}>{(mgNeto/mgNom*100).toFixed(2)}% del nominal</span>
+                </div>
+                <div style={{fontSize:11,color:"#8fb0d0",marginTop:8,lineHeight:1.6}}>
+                  {mgLista.map(g=>(<div key={g.te}>{g.te>0?"Endoso "+g.te+"%":"Sin endoso (cobramos el nominal completo)"}: {g.n} cheque(s) · {usd0(aUSD("ARS",g.nom))} nominal · ganancia neta <b style={{color:g.neto>=0?"#34d399":"#f87171"}}>{usd0(aUSD("ARS",g.neto))}</b></div>))}
+                </div>
+                <div style={{fontSize:10,color:"#4b6585",marginTop:6}}>El endoso se carga en cada cheque ("tasa endoso"); si está vacío se asume que no nos descuentan nada al depositarlo.</div>
+              </div>)}
               {filasBarras(clis.slice(0,12).map(o=>({k:o.cli,name:o.cli,sub:o.n+" cheque(s) · vence "+(o.prox!=="9999"?o.prox:"—")+(o.ult&&o.ult!==o.prox?" a "+o.ult:""),usd:o.usd})),"#f87171",clis[0]?.usd||1)}</div>);
             if(k==="propio") return (<div>{titulo("Capital propio · "+usd0(patrimonio),"Es lo que queda si se devuelve todo el apalancamiento con lo que tienen invertido.")}
               <div style={{display:"grid",gridTemplateColumns:"1fr auto",gap:"5px 20px",fontSize:13,color:"#c9d6e6",maxWidth:460}}>
