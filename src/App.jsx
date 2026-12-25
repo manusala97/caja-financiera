@@ -33,7 +33,6 @@ function STSLoadingScreen() {
 
 const SB_URL = "https://aauyrjwytyxabjxyaech.supabase.co";
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFhdXlyand5dHl4YWJqeHlhZWNoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI4NDc2MzcsImV4cCI6MjA4ODQyMzYzN30.KgsY8Oyn17eZrxHODj5jDXba-XrGx1H1bSh68jlSmmw";
-const PNL_COLS_LIVIANAS = "fecha,nivel1,intermediacion,int_usdars,int_usdtars,int_usdtusd,int_eur,int_brl,int_gbp,fee_total,fee_cheqdia,fee_cheqdif,fee_transf,fee_canje,posicion";
 const SB = createClient(SB_URL, SB_KEY
 );
 
@@ -278,131 +277,6 @@ function MiniLineChart({ series=[], labels=[], height=180 }) {
 // ─────────────────────────────────────────────
 // PANTALLA ANÁLISIS CPP — NUEVA
 // ─────────────────────────────────────────────
-function PantallaPnl({pnlData}) {
-  const fmtU=(v)=>v==null?"—":(v>=0?"+":"")+Number(v).toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2});
-  const pct=(v,t)=>t?((v/t)*100).toFixed(1)+"%":"—";
-  const [pnlDetFecha,setPnlDetFecha]=useState(null);
-  const [detOps,setDetOps]=useState({});   // fecha -> detalle_ops (se pide solo al abrir el día)
-  useEffect(()=>{
-    if(!pnlDetFecha||detOps[pnlDetFecha]!==undefined) return;
-    let vivo=true;
-    SB.from("pnl_diario").select("detalle_ops").eq("fecha",pnlDetFecha).maybeSingle().then(({data})=>{
-      if(vivo) setDetOps(d=>({...d,[pnlDetFecha]:(data&&data.detalle_ops)||[]}));
-    }).catch(()=>{ if(vivo) setDetOps(d=>({...d,[pnlDetFecha]:[]})); });
-    return ()=>{ vivo=false; };
-  },[pnlDetFecha]);
-
-  const Card2=({label,val,color,sub})=>(
-    <div style={{background:"#0f1623",border:`1px solid ${color}22`,borderRadius:12,padding:"14px 16px",flex:"1 1 140px"}}>
-      <div style={{fontSize:9,color:"#94a3b8",letterSpacing:2,marginBottom:6}}>{label}</div>
-      <div style={{fontSize:18,fontWeight:700,color:(val||0)>=0?color:"#f87171",fontFamily:"monospace"}}>{fmtU(val)}</div>
-      {sub&&<div style={{fontSize:10,color:"#94a3b8",marginTop:3}}>{sub}</div>}
-    </div>
-  );
-
-  const totalN1=pnlData.reduce((s,r)=>s+(r.nivel1||0),0);
-  const totalInterm=pnlData.reduce((s,r)=>s+(r.intermediacion||0),0);
-  const totalFee=pnlData.reduce((s,r)=>s+(r.fee_total||0),0);
-  const totalPos=pnlData.reduce((s,r)=>s+(r.posicion||0),0);
-  const detalleBase=pnlDetFecha?pnlData.find(r=>r.fecha===pnlDetFecha):null;
-  const detalle=detalleBase?{...detalleBase,detalle_ops:detalleBase.detalle_ops||detOps[pnlDetFecha]}:null;
-
-  return (
-    <div style={{padding:"20px 16px",maxWidth:900,margin:"0 auto"}}>
-      <div style={{fontSize:10,letterSpacing:3,color:"#f472b6",marginBottom:16}}>ANÁLISIS P&L</div>
-
-      <div style={{fontSize:9,color:"#94a3b8",letterSpacing:2,marginBottom:8}}>ACUMULADO HISTÓRICO</div>
-      <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:20}}>
-        <Card2 label="RESULTADO TOTAL" val={totalN1} color="#f472b6" sub={`${pnlData.length} días con cierre`}/>
-        <Card2 label="INTERMEDIACIÓN" val={totalInterm} color="#38bdf8" sub={pct(totalInterm,totalN1)+" del total"}/>
-        <Card2 label="FEE INCOME" val={totalFee} color="#4ade80" sub={pct(totalFee,totalN1)+" del total"}/>
-        <Card2 label="POSICIÓN (MERCADO)" val={totalPos} color="#f59e0b" sub={pct(totalPos,totalN1)+" del total"}/>
-      </div>
-
-      {pnlData.length===0&&(
-        <div style={{background:"#0f1623",border:"1px solid #1f2937",borderRadius:12,padding:32,textAlign:"center",color:"#94a3b8",fontSize:13}}>
-          Aún no hay datos de P&L. Se generan automáticamente al cerrar la caja cada día.
-        </div>
-      )}
-
-      {pnlData.length>0&&(
-        <div>
-          <div style={{fontSize:9,color:"#94a3b8",letterSpacing:2,marginBottom:8}}>DETALLE POR DÍA</div>
-          <div style={{background:"#0f1623",border:"1px solid #1f2937",borderRadius:12,overflow:"hidden",marginBottom:20}}>
-            <div style={{display:"grid",gridTemplateColumns:"110px 1fr 1fr 1fr 1fr 60px",gap:0}}>
-              {["FECHA","N1 RESULTADO","INTERMEDIACIÓN","FEE INCOME","POSICIÓN",""].map((h,i)=>(
-                <div key={i} style={{padding:"8px 10px",fontSize:9,color:"#94a3b8",letterSpacing:1,fontWeight:700,borderBottom:"1px solid #1f2937",background:"#080d14"}}>{h}</div>
-              ))}
-              {pnlData.map(row=>{
-                const n1=row.nivel1||0,interm=row.intermediacion||0,fee=row.fee_total||0,pos=row.posicion||0;
-                const isOpen=pnlDetFecha===row.fecha;
-                return (
-                  <Fragment key={row.fecha}>
-                    <div style={{padding:"10px",fontSize:11,color:"#94a3b8",borderBottom:"1px solid #0a0a0a"}}>{row.fecha}</div>
-                    <div style={{padding:"10px",fontSize:12,fontWeight:700,color:n1>=0?"#f472b6":"#f87171",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace"}}>{fmtU(n1)}</div>
-                    <div style={{padding:"10px",fontSize:12,color:"#38bdf8",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace"}}>{fmtU(interm)}<span style={{fontSize:9,color:"#9ca3af",marginLeft:4}}>{pct(interm,n1)}</span></div>
-                    <div style={{padding:"10px",fontSize:12,color:"#4ade80",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace"}}>{fmtU(fee)}<span style={{fontSize:9,color:"#9ca3af",marginLeft:4}}>{pct(fee,n1)}</span></div>
-                    <div style={{padding:"10px",fontSize:12,color:pos>=0?"#f59e0b":"#f87171",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace"}}>{fmtU(pos)}<span style={{fontSize:9,color:"#9ca3af",marginLeft:4}}>{pct(pos,n1)}</span></div>
-                    <div style={{padding:"8px",borderBottom:"1px solid #0a0a0a",display:"flex",alignItems:"center",justifyContent:"center"}}>
-                      <button onClick={()=>setPnlDetFecha(isOpen?null:row.fecha)}
-                        style={{fontSize:10,padding:"3px 8px",borderRadius:5,background:isOpen?"rgba(244,114,182,0.1)":"transparent",border:"1px solid "+(isOpen?"#f472b6":"#374151"),color:isOpen?"#f472b6":"#4b5563",cursor:"pointer",fontFamily:"inherit"}}>
-                        {isOpen?"▲":"▼"}
-                      </button>
-                    </div>
-                    {isOpen&&detalle&&(
-                      <div style={{gridColumn:"1/-1",background:"#080d14",padding:"14px 16px",borderBottom:"1px solid #1f2937"}}>
-                        <div style={{fontSize:9,color:"#94a3b8",letterSpacing:2,marginBottom:10}}>DESGLOSE — {row.fecha}</div>
-                        <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:12}}>
-                          {[
-                            {l:"USD/ARS",v:detalle.int_usdars,c:"#38bdf8"},
-                            {l:"USDT/ARS",v:detalle.int_usdtars,c:"#fbbf24"},
-                            {l:"USDT/USD",v:detalle.int_usdtusd,c:"#fbbf24"},
-                            {l:"EUR",v:detalle.int_eur,c:"#a78bfa"},
-                            {l:"BRL",v:detalle.int_brl,c:"#4ade80"},
-                            {l:"Cheq.Día",v:detalle.fee_cheqdia,c:"#4ade80"},
-                            {l:"Cheq.Dif.",v:detalle.fee_cheqdif,c:"#4ade80"},
-                            {l:"Transf.",v:detalle.fee_transf,c:"#4ade80"},
-                            {l:"Canje",v:detalle.fee_canje,c:"#4ade80"},
-                          ].filter(x=>(x.v||0)!==0).map(x=>(
-                            <div key={x.l} style={{background:"rgba(255,255,255,0.02)",border:"1px solid #1f2937",borderRadius:8,padding:"8px 12px",minWidth:100}}>
-                              <div style={{fontSize:9,color:"#94a3b8",marginBottom:3}}>{x.l}</div>
-                              <div style={{fontSize:13,fontWeight:700,color:x.c,fontFamily:"monospace"}}>{fmtU(x.v)}</div>
-                            </div>
-                          ))}
-                        </div>
-                        {detalle.detalle_ops&&detalle.detalle_ops.length>0&&(
-                          <div>
-                            <div style={{fontSize:9,color:"#94a3b8",letterSpacing:2,marginBottom:6}}>OPERACIONES</div>
-                            <div style={{display:"grid",gridTemplateColumns:"90px 80px 100px 100px 110px 1fr",gap:0,fontSize:10}}>
-                              {["Cruce","Monto","Cotiz.","Costo FIFO","Ganancia USD","Ref. lote"].map((h,i)=>(
-                                <div key={i} style={{padding:"5px 8px",color:"#64748b",fontWeight:700,borderBottom:"1px solid #0a0a0a"}}>{h}</div>
-                              ))}
-                              {detalle.detalle_ops.map((op,i)=>(
-                                <Fragment key={i}>
-                                  <div style={{padding:"5px 8px",color:"#94a3b8",borderBottom:"1px solid #0a0a0a"}}>{op.cruce}</div>
-                                  <div style={{padding:"5px 8px",color:"#e2e8f0",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace"}}>{Number(op.monto||0).toLocaleString("es-AR",{maximumFractionDigits:2})}</div>
-                                  <div style={{padding:"5px 8px",color:"#e2e8f0",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace"}}>${Number(op.cotiz_op||0).toLocaleString("es-AR",{maximumFractionDigits:2})}</div>
-                                  <div style={{padding:"5px 8px",color:"#94a3b8",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace"}}>${Number(op.costo_fifo||0).toLocaleString("es-AR",{maximumFractionDigits:2})}</div>
-                                  <div style={{padding:"5px 8px",color:(op.ganancia_usd||0)>=0?"#38bdf8":"#f87171",borderBottom:"1px solid #0a0a0a",fontFamily:"monospace",fontWeight:700}}>{fmtU(op.ganancia_usd)}</div>
-                                  <div style={{padding:"5px 8px",color:"#64748b",borderBottom:"1px solid #0a0a0a",fontSize:9}}>{op.lote_ref}</div>
-                                </Fragment>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function PantallaCppDashboard({resultado, fmtN, colorGan}) {
   const [objetivoMensual, setObjetivoMensual] = useState(2500);
   const [jerarquia, setJerarquia] = useState("mes");
@@ -4360,7 +4234,6 @@ function AppInterna({ usuario }) {
   const [refForm, setRefForm] = useState({activo:false, clienteId:"", buscar:"", cotizRef:"", cotizTuya:""});
   const [mostrarDesglose, setMostrarDesglose] = useState(false);
   const [filtroCheqGraf, setFiltroCheqGraf] = useState("mes");
-  const [pnlData, setPnlData] = useState([]);
   const [recaudTransf, setRecaudTransf] = useState([]);
   const [formRecaud, setFormRecaud] = useState({clienteId:"",clienteNombre:"",recaudadora:"maltu",montoEnviado:"",pctRecaud:1,pctComision:3,fecha:hoy,hora:"",nota:"",ccPagoId:""});
   const [mostrarFormRecaud, setMostrarFormRecaud] = useState(false);
@@ -4542,9 +4415,6 @@ function AppInterna({ usuario }) {
         if (sociosData) setSocios(sociosData);
         const {data:aportesData} = await SB.from("aportes_capital").select("*").order("fecha",{ascending:false});
         if (aportesData) setAportes(aportesData);
-        // Sin detalle_ops ni inventario_cierre (JSON pesado por día): el detalle se pide solo al abrir un día en P&L
-        const {data:pnlRows} = await SB.from("pnl_diario").select(PNL_COLS_LIVIANAS).order("fecha",{ascending:false});
-        if (pnlRows) setPnlData(pnlRows);
         const {data:recaudRows} = await SB.from("recaudadora_transferencias").select("*").order("fecha",{ascending:false});
         if (recaudRows) setRecaudTransf(recaudRows);
         // Liquidaciones
@@ -5630,7 +5500,6 @@ function AppInterna({ usuario }) {
       {id:"recaudadora",  label:"Recaudadora",    c:"#e879f9"},
     ]},
     { label:"Financiero", items:[
-      {id:"pnl",          label:"P&L",            c:"#f472b6"},
       {id:"inversiones",  label:"Inversiones",    c:"#2dd4bf"},
       {id:"evolucion",    label:"Evolución USD",  c:"#4ade80"},
       {id:"cotizaciones", label:"Cotizaciones",   c:"#38bdf8"},
@@ -11134,7 +11003,6 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 
         {pant==="cotizaciones"&&<PantallaCotizaciones/>}
 
-        {pant==="pnl"&&<PantallaPnl pnlData={pnlData}/>}
         {pant==="recaudadora"&&<PantallaRecaudadora recaudTransf={recaudTransf} setRecaudTransf={setRecaudTransf} clientes={clientes} setClientes={setClientes} hoy={hoy} SB={SB} notify={notify} saldoCC={saldoCC}/>}
         {pant==="libro"&&<PantallaMovimientos ops={ops} clientes={clientes} gastos={gastos} hoy={hoy} cajaIni={cajaIni} saldos={saldos} SB={SB}/>}
 
