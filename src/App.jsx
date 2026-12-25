@@ -151,6 +151,10 @@ function calcTotalUSD(saldos, cotiz) {
 const SWAP_MONEDAS = [{v:"USDT",l:"🟡 USDT"},{v:"EUR",l:"💶 EUR"},{v:"GBP",l:"🇬🇧 GBP"},{v:"BRL",l:"🇧🇷 BRL"}];
 // Cuentas que son la misma contraparte (se netean juntas en la solapa Riesgo). Agregar acá otros grupos.
 const GRUPOS_CONTRAPARTE = [{k:"Alturria", re:/^alturria/i}];
+// Endoso por defecto: lo que nos descuenta quien cobra el cheque (Devichenso). Vacío = default; "0" = sin descuento.
+const TASA_ENDOSO_DEFAULT = 1.9;
+const teDif = (d)=>{ const t=d&&d.tasaEndoso; if(t===undefined||t===null||String(t).trim()==="") return TASA_ENDOSO_DEFAULT; const v=parseFloat(String(t).replace(",",".")); return isNaN(v)?TASA_ENDOSO_DEFAULT:v; };
+const valorDif = (d)=> (d.nominal||0)*(1-teDif(d)/100);
 const SIDEBAR_W = 200;
 const S = {
   app:   { minHeight:"100vh", background:"#0f1623", color:"#a8c0d6", fontFamily:"'Inter',system-ui,sans-serif", fontSize:13, display:"flex" },
@@ -3845,9 +3849,7 @@ function ModalCierre({ saldos, clientes, diferidos, inversiones=[], saldoCC, onC
     const tots=Object.fromEntries(["USD","ARS","BRL","GBP","EUR","USDT"].map(mId=>[mId,(clientes||[]).reduce((s,cl)=>s+(saldoCC?saldoCC(cl)[mId]:0),0)]));
     const difPend=(diferidos||[]).filter(d=>!d.cobrado);
     const totalDif=difPend.reduce((s,d)=>{
-        const te=parse(d.tasaEndoso||"0");
-        if(te>0) return s+d.nominal*(1-te/100);
-        return s+(d.mFinal||d.nominal);
+        return s+valorDif(d);
       },0);
     // Inversiones activas - capital + intereses
     function calcIntC(monto,tasa,dias){return monto*(Math.pow(1+tasa/100,dias/365)-1);}
@@ -5348,8 +5350,8 @@ function AppInterna({ usuario }) {
     const d=diferidos.find(x=>x.id===id); if(!d) return;
     const hora=new Date().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
     // Monto a cobrar: si tiene tasa endoso usamos nominal*(1-tasaEndoso/100), sino nominal
-    const te=parse(d.tasaEndoso||"0");
-    const montoCobro=te>0?d.nominal*(1-te/100):d.nominal;
+    const te=teDif(d);
+    const montoCobro=valorDif(d);
     await SB.from("diferidos").update({cobrado:true}).eq("id",id);
     setDiferidos(p=>p.map(x=>x.id===id?{...x,cobrado:true}:x));
     if(modo==="caja"){
@@ -5363,7 +5365,7 @@ function AppInterna({ usuario }) {
       // No impacta caja — genera retiro_transf en CC del comprador (nos debe)
       const cId=Number(clienteId);
       const clNombre=clientes.find(x=>x.id===cId)?.nombre||"cliente";
-      const nota="Cheque diferido $"+fmt(d.nominal)+(te>0?" (endoso "+d.tasaEndoso+"%)":"")+" - "+d.cliente;
+      const nota="Cheque diferido $"+fmt(d.nominal)+(te>0?" (endoso "+te+"%)":"")+" - "+d.cliente;
       const mv={id:Date.now(),hora,fecha:hoy,tipo:"retiro_transf",moneda:"ARS",monto:montoCobro,nota};
       await SB.from("movimientos_cc").insert({cliente_id:cId,hora,fecha:hoy,tipo:"retiro_transf",moneda:"ARS",monto:montoCobro,nota});
       setClientes(p=>p.map(cl=>cl.id!==cId?cl:{...cl,movimientos:[...cl.movimientos,mv]}));
@@ -6925,12 +6927,12 @@ function AppInterna({ usuario }) {
                           <span style={{fontSize:12,fontWeight:600,color:"#f87171"}}>-${fmt(d.mFinal||d.nominal)}</span>
                         </div>}
                         {/* Fila empresa te paga - solo si tiene tasa endoso */}
-                        {d.tasaEndoso&&parse(d.tasaEndoso)>0&&(()=>{
-                          const empresaPaga=d.nominal*(1-parse(d.tasaEndoso)/100);
+                        {teDif(d)>0&&(()=>{
+                          const empresaPaga=valorDif(d);
                           const gananciaNeta=empresaPaga-(d.mFinal||d.nominal);
                           return (<>
                             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                              <span style={{fontSize:10,color:"#9ca3af"}}>Empresa te paga ({d.tasaEndoso}%)</span>
+                              <span style={{fontSize:10,color:"#9ca3af"}}>Empresa te paga ({teDif(d)}%{String(d.tasaEndoso||"").trim()===""?" · por defecto":""})</span>
                               <span style={{fontSize:12,fontWeight:600,color:"#c084fc"}}>${fmt(empresaPaga)}</span>
                             </div>
                             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",borderTop:"1px solid #1f2937",paddingTop:4}}>
@@ -6940,7 +6942,7 @@ function AppInterna({ usuario }) {
                           </>);
                         })()}
                         {/* Si no tiene tasa endoso, mostrar ganancia basica */}
-                        {(!d.tasaEndoso||parse(d.tasaEndoso)===0)&&!d.manual&&d.ganancia>0&&(
+                        {teDif(d)===0&&!d.manual&&d.ganancia>0&&(
                           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",borderTop:"1px solid #1f2937",paddingTop:4}}>
                             <span style={{fontSize:10,color:"#4ade80",fontWeight:600}}>Ganancia estimada</span>
                             <span style={{fontSize:13,fontWeight:700,color:"#4ade80"}}>+${fmt(d.ganancia)}</span>
@@ -6975,14 +6977,14 @@ function AppInterna({ usuario }) {
                         </div>
                         <div style={{display:"flex",alignItems:"center",gap:4}}>
                           <span style={{fontSize:9,color:"#94a3b8"}}>TASA ENDOSO:</span>
-                          <input type="number" placeholder="0" value={d.tasaEndoso||""} onChange={async e=>{
+                          <input type="number" placeholder={String(TASA_ENDOSO_DEFAULT)} title="Vacío = 1,9% por defecto. Poné 0 si no nos descuentan nada." value={d.tasaEndoso||""} onChange={async e=>{
                             const val=e.target.value;
                             await SB.from("diferidos").update({tasa_endoso:val}).eq("id",d.id);
                             setDiferidos(p=>p.map(x=>x.id!==d.id?x:{...x,tasaEndoso:val}));
                           }} style={{background:"transparent",border:"1px solid #1f2937",borderRadius:4,padding:"2px 6px",color:"#9ca3af",fontFamily:"inherit",fontSize:10,width:50}}/>
                           <span style={{fontSize:9,color:"#94a3b8"}}>%</span>
-                          {d.tasaEndoso&&parse(d.tasaEndoso)>0&&(()=>{
-                            const neto=(d.mFinal||d.nominal)*(1-parse(d.tasaEndoso)/100);
+                          {teDif(d)>0&&(()=>{
+                            const neto=valorDif(d);
                             return <span style={{fontSize:10,color:"#4ade80",fontWeight:700,marginLeft:6}}>→ ${fmt(neto)} neto</span>;
                           })()}
                         </div>
@@ -6994,8 +6996,8 @@ function AppInterna({ usuario }) {
                         {cobrandoDif===d.id?"▾ Cobrar":"▸ Cobrar"}
                       </button>
                       {cobrandoDif===d.id&&(()=>{
-                        const te=parse(d.tasaEndoso||"0");
-                        const montoCobro=te>0?d.nominal*(1-te/100):d.nominal;
+                        const te=teDif(d);
+                        const montoCobro=valorDif(d);
                         const clSel=clientes.find(x=>x.id===Number(cobrandoDifCC.clienteId));
                         const filtCC=clientes.filter(x=>(x.nombre+" "+x.apellido).toLowerCase().includes((cobrandoDifCC.buscar||"").toLowerCase()));
                         return (
@@ -7822,9 +7824,7 @@ function AppInterna({ usuario }) {
           function generarImagen() {
             const difPend=diferidos.filter(d=>!d.cobrado);
             const totalDif=difPend.reduce((s,d)=>{
-        const te=parse(d.tasaEndoso||"0");
-        if(te>0) return s+d.nominal*(1-te/100);
-        return s+(d.mFinal||d.nominal);
+        return s+valorDif(d);
       },0);
             const patrimonioSaldos=Object.fromEntries(MONEDAS.map(m=>[m.id,(saldos[m.id]||0)+tots[m.id]+(m.id==="ARS"?totalDif:0)]));
             const COLS=MONEDAS.filter(m=>patrimonioSaldos[m.id]!==0||saldos[m.id]!==0||tots[m.id]!==0);
@@ -8008,8 +8008,7 @@ function AppInterna({ usuario }) {
           // ── cálculos para stat-tiles ─────────────────────────────────────────
           const difPendPos = diferidos.filter(d=>!d.cobrado);
           const totalDifPos = difPendPos.reduce((s,d)=>{
-            const te=parse(d.tasaEndoso||"0");
-            return te>0 ? s+d.nominal*(1-te/100) : s+(d.mFinal||d.nominal);
+            return s+valorDif(d);
           },0);
           // ── morosos ──────────────────────────────────────────────────────────
           const totsMorosos = Object.fromEntries(MONEDAS.map(m=>[m.id,
@@ -9239,9 +9238,7 @@ function AppInterna({ usuario }) {
             {(()=>{
               const difPend=diferidos.filter(d=>!d.cobrado);
               const totalDif=difPend.reduce((s,d)=>{
-        const te=parse(d.tasaEndoso||"0");
-        if(te>0) return s+d.nominal*(1-te/100);
-        return s+(d.mFinal||d.nominal);
+        return s+valorDif(d);
       },0);
               const tots=Object.fromEntries(MONEDAS.map(m=>[m.id,clientes.reduce((s,c)=>s+saldoCC(c)[m.id],0)]));
               const patrimonioSaldos=Object.fromEntries(MONEDAS.map(m=>[m.id,(saldos[m.id]||0)+tots[m.id]+(m.id==="ARS"?totalDif:0)]));
@@ -10527,16 +10524,16 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 
           // cheques
           const pend = diferidos.filter(d=>!d.cobrado);
-          const valorCh = (d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0 ? d.nominal*(1-te/100) : (d.mFinal||d.nominal); };
+          const valorCh = (d)=>valorDif(d);
           const chs = pend.map(d=>{ const fv=d.fechaAcr||d.fechaCobro||""; const dias=fv?diasEntre(hoy,fv):0; const v=valorCh(d); return {d, v, usd:aUSD("ARS",v), dias, fv, cli:(d.cliente||"").trim()||"Sin cliente"}; });
           // margen de cheques: lo que le descontamos al cliente vs lo que nos descuenta quien nos lo cobra (endoso)
           const pendMg = pend.filter(d=>!d.manual && (d.mFinal||0)>0 && (d.nominal||0)>0);
           const mgNom = pendMg.reduce((a,d)=>a+d.nominal,0);
           const mgDesc = pendMg.reduce((a,d)=>a+(d.nominal-d.mFinal),0);
-          const mgCosto = pendMg.reduce((a,d)=>{ const te=parse(d.tasaEndoso||"0"); return a+(te>0?d.nominal*te/100:0); },0);
+          const mgCosto = pendMg.reduce((a,d)=>{ const te=teDif(d); return a+(te>0?d.nominal*te/100:0); },0);
           const mgNeto = mgDesc-mgCosto;
           const mgGrupos = {};
-          pendMg.forEach(d=>{ const te=parse(d.tasaEndoso||"0")||0; const o=mgGrupos[te]||(mgGrupos[te]={te,n:0,nom:0,neto:0}); o.n++; o.nom+=d.nominal; o.neto+=(d.nominal*(1-te/100))-d.mFinal; });
+          pendMg.forEach(d=>{ const te=teDif(d); const o=mgGrupos[te]||(mgGrupos[te]={te,n:0,nom:0,neto:0}); o.n++; o.nom+=d.nominal; o.neto+=(d.nominal*(1-te/100))-d.mFinal; });
           const mgLista = Object.values(mgGrupos).sort((x,y)=>y.nom-x.nom);
           const chARS = chs.reduce((a,x)=>a+x.v,0);
           const chUSD = chs.reduce((a,x)=>a+x.usd,0);
@@ -10753,7 +10750,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 
           // posición neta por moneda (caja + CC clientes)
           const difPendFX = diferidos.filter(d=>!d.cobrado);
-          const totalDifFX = difPendFX.reduce((s,d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0?s+d.nominal*(1-te/100):s+(d.mFinal||d.nominal); },0);
+          const totalDifFX = difPendFX.reduce((s,d)=>s+valorDif(d),0);
 
           // Para cada moneda: valor neto en USD equiv (base y simulado)
           const posNeta = MONEDAS.map(m=>{
@@ -10795,7 +10792,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
           const arsNosDeben = ccARS.filter(x=>x.s>0&&!x.c.moroso).reduce((a,x)=>a+x.s,0);
           const arsMorosos  = ccARS.filter(x=>x.s>0&&x.c.moroso).reduce((a,x)=>a+x.s,0);
           const arsLesDebemos = ccARS.filter(x=>x.s<0).reduce((a,x)=>a+x.s,0);   // negativo: pasivo en ARS
-          const valorCheque = (d)=>{ const te=parse(d.tasaEndoso||"0"); return te>0 ? d.nominal*(1-te/100) : (d.mFinal||d.nominal); };
+          const valorCheque = (d)=>valorDif(d);
           const tramosCh = [{l:"Hasta 7 días",max:7},{l:"8 a 30 días",max:30},{l:"31 a 60 días",max:60},{l:"Más de 60 días",max:99999}].map(t=>({...t,monto:0,n:0}));
           difPendFX.forEach(d=>{
             const dd = diasEntre(hoyFX, d.fechaAcr||d.fechaCobro||hoyFX);
