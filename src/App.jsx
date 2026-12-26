@@ -4096,7 +4096,24 @@ function AppInterna({ usuario }) {
   const [perfiles, setPerfiles] = useState({});          // cliente_id -> perfil de condiciones
   const [perfilAbierto, setPerfilAbierto] = useState(false);
   const [perfilDraft, setPerfilDraft] = useState(null);
-  useEffect(()=>{ setPerfilAbierto(false); setPerfilDraft(null); },[clienteActivo]);
+  const [perfilIA, setPerfilIA] = useState({cargando:false,res:null,error:""});
+  const entenderPerfil = async (c, ctxTxt) => {
+    const D=perfilDraft||perfilVacio(); const texto=(D.nota||"").trim();
+    if(texto.length<15){ notify("Contame un poco más sobre cómo trabajás con esta cuenta",false); return; }
+    setPerfilIA({cargando:true,res:null,error:""});
+    try{
+      const sys="Sos el asistente de una casa de cambio y financiera de Buenos Aires. El dueño te cuenta, con sus palabras, cómo trabaja con una cuenta corriente de un cliente. Tu trabajo: (1) ordenar lo que dijo en campos concretos SIN inventar nada que no haya dicho, (2) resumirlo en 1-2 frases claras en español rioplatense, (3) proponer hasta 3 preguntas cortas y abiertas que ayuden a conocer mejor la relación con esa cuenta (cosas que faltan o que no quedaron claras: qué pasa si se atrasa, tope que no pasarían, cómo se dan cuenta de que va a pedir, qué cuidan). Respondé SOLO un JSON válido, sin texto extra ni markdown, con esta forma exacta: {\"resumen\":\"...\",\"tipo\":\"cheques_aguantados|fondeo|echeqs|otro|\",\"cupo_mensual\":numero|null,\"plazo_dias\":numero|null,\"dia_habitual\":\"...\"|null,\"comision_pct\":numero|null,\"comision_frec\":\"...\"|null,\"endoso_pct\":numero|null,\"aguantamos\":true|false|null,\"alias\":\"...\"|null,\"preguntas\":[\"...\"]}. Significados: cheques_aguantados = le damos plata contra cheque y se lo aguantamos sin depositar; fondeo = le fondeamos la cuenta y cobramos comisión; echeqs = nos coloca e-cheqs con cupo. Los montos van en pesos sin separadores (10 millones = 10000000). endoso_pct es lo que nos descuentan al depositar/endosar sus cheques (0 si dijo que no nos descuentan nada). Si algo no se dijo, null.";
+      const msg="Cuenta: "+((c.nombre||"")+" "+(c.apellido||"")).trim()+"\n"+(ctxTxt?"Datos del sistema (solo como contexto, no los uses para completar campos que el dueño no mencionó):\n"+ctxTxt+"\n\n":"")+"Lo que cuenta el dueño:\n"+texto;
+      const resp=await fetch("/api/anthropic",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-5",max_tokens:900,system:sys,messages:[{role:"user",content:msg}]})});
+      const data=await resp.json(); if(!resp.ok) throw new Error(data?.error?.message||resp.statusText);
+      const raw=data.content?.[0]?.text||""; const i=raw.indexOf("{"), j=raw.lastIndexOf("}"); if(i<0||j<0) throw new Error("Respuesta sin formato");
+      const r=JSON.parse(raw.slice(i,j+1));
+      const nz=(v)=>v===null||v===undefined||v===""?null:v;
+      setPerfilDraft(x=>{ const b=x||perfilVacio(); return {...b, tipo:nz(r.tipo)??b.tipo, cupo_mensual:nz(r.cupo_mensual)??b.cupo_mensual, plazo_dias:nz(r.plazo_dias)??b.plazo_dias, dia_habitual:nz(r.dia_habitual)??b.dia_habitual, comision_pct:nz(r.comision_pct)??b.comision_pct, comision_frec:nz(r.comision_frec)??b.comision_frec, endoso_pct:nz(r.endoso_pct)??b.endoso_pct, aguantamos:r.aguantamos===true?true:(r.aguantamos===false?false:b.aguantamos), alias:nz(r.alias)??b.alias}; });
+      setPerfilIA({cargando:false,res:{resumen:r.resumen||"",preguntas:Array.isArray(r.preguntas)?r.preguntas.slice(0,3):[]},error:""});
+    }catch(e){ setPerfilIA({cargando:false,res:null,error:String(e.message||e)}); }
+  };
+  useEffect(()=>{ setPerfilAbierto(false); setPerfilDraft(null); setPerfilIA({cargando:false,res:null,error:""}); },[clienteActivo]);
   const PERFIL_TIPOS = [["","Sin definir"],["cheques_aguantados","Le damos plata contra cheque y se lo aguantamos"],["fondeo","Le fondeamos la cuenta y cobramos comisión"],["echeqs","Nos coloca e-cheqs con cupo"],["otro","Otro"]];
   const perfilVacio = ()=>({tipo:"",cupo_mensual:"",plazo_dias:"",dia_habitual:"",comision_pct:"",comision_frec:"",endoso_pct:"",aguantamos:false,alias:"",nota:""});
   const guardarPerfil = async (c)=>{
@@ -4195,25 +4212,67 @@ function AppInterna({ usuario }) {
         </div>)}
         {pf?.nota&&(<div style={{gridColumn:"1 / -1",padding:"12px 15px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740",borderLeft:"3px solid #60a5fa"}}><div style={{fontSize:9.5,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase",marginBottom:5}}>Contexto</div><div style={{fontSize:13,color:"#cbd5e1",lineHeight:1.6}}>{pf.nota}</div></div>)}
       </div>)}
-      {/* Edición */}
-      {abierto&&(<div style={{marginTop:10,padding:"16px 18px",borderRadius:12,background:"#0d1420",border:"1px solid #26407a"}}>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12}}>
-          <div style={{gridColumn:"1 / -1"}}><div style={lab}>Cómo operamos con esta cuenta</div><select value={D.tipo} onChange={e=>set("tipo",e.target.value)} style={inp}>{PERFIL_TIPOS.map(([k,l])=>(<option key={k} value={k}>{l}</option>))}</select></div>
-          <div><div style={lab}>Cupo / monto habitual por mes ($)</div><input value={D.cupo_mensual} onChange={e=>set("cupo_mensual",e.target.value)} placeholder="10000000" style={inp}/></div>
-          <div><div style={lab}>Plazo habitual (días)</div><input value={D.plazo_dias} onChange={e=>set("plazo_dias",e.target.value)} placeholder="30" style={inp}/></div>
-          <div><div style={lab}>Cuándo suele caer</div><input value={D.dia_habitual} onChange={e=>set("dia_habitual",e.target.value)} placeholder="el 15 o 17 de cada mes" style={inp}/></div>
-          <div><div style={lab}>Comisión que cobramos (%)</div><input value={D.comision_pct} onChange={e=>set("comision_pct",e.target.value)} placeholder="2" style={inp}/></div>
-          <div><div style={lab}>Cada cuánto / sobre qué</div><input value={D.comision_frec} onChange={e=>set("comision_frec",e.target.value)} placeholder="semanal, sobre los pesos prestados" style={inp}/></div>
-          <div><div style={lab}>Endoso habitual de sus cheques (%)</div><input value={D.endoso_pct} onChange={e=>set("endoso_pct",e.target.value)} placeholder="1.9 · 0 si no descuentan" style={inp}/></div>
-          <div><div style={lab}>Nombre con el que figura en los cheques</div><input value={D.alias} onChange={e=>set("alias",e.target.value)} placeholder="si es distinto al de la cuenta" style={inp}/></div>
-          <div style={{display:"flex",alignItems:"flex-end"}}><label style={{fontSize:12.5,color:"#cbd5e1",display:"flex",gap:8,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={!!D.aguantamos} onChange={e=>set("aguantamos",e.target.checked)}/>Le aguantamos el cheque sin depositar</label></div>
-          <div style={{gridColumn:"1 / -1"}}><div style={lab}>Contexto / notas</div><textarea value={D.nota} onChange={e=>set("nota",e.target.value)} rows={3} placeholder="Ej: nos devuelve los pesos una semana después; el fondeo puede venir en efectivo, transferencia o e-cheqs." style={{...inp,resize:"vertical"}}/></div>
-        </div>
-        <div style={{display:"flex",gap:10,marginTop:14}}>
-          <button onClick={()=>guardarPerfil(c)} style={{padding:"8px 22px",borderRadius:8,background:"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontFamily:"inherit",fontSize:12.5,fontWeight:700,cursor:"pointer"}}>GUARDAR PERFIL</button>
-          <button onClick={()=>setPerfilAbierto(false)} style={{padding:"8px 18px",borderRadius:8,background:"transparent",border:"1px solid #374151",color:"#94a3b8",fontFamily:"inherit",fontSize:12.5,cursor:"pointer"}}>Cancelar</button>
-        </div>
-      </div>)}
+      {/* Edición conversacional */}
+      {abierto&&(()=>{
+        const ctxTxt=[
+          "Saldo neto actual: "+(netoUSD>=0?"":"-")+"USD "+fmt(Math.round(Math.abs(netoUSD)))+(netoUSD>1?" (nos debe)":netoUSD<-1?" (le debemos)":""),
+          pctTop?"Comisión más repetida en su CC (120 días): "+pctTop[0]+"% ("+pctTop[1]+" cargas)":"",
+          chs.length>0?"Cheques últimos 120 días: "+chs.length+", ≈ $"+fmt(Math.round(promMes))+" por mes, plazo medio "+plazoProm+" días":""
+        ].filter(Boolean).join("\n");
+        const ia=perfilIA;
+        const detectados=[
+          D.tipo&&["Operatoria",(PERFIL_TIPOS.find(t=>t[0]===D.tipo)||[])[1]],
+          D.cupo_mensual&&["Monto habitual","$"+fmt(Number(D.cupo_mensual))+" por mes"],
+          D.plazo_dias&&["Plazo",D.plazo_dias+" días"],
+          D.dia_habitual&&["Cuándo cae",D.dia_habitual],
+          D.comision_pct&&["Comisión",D.comision_pct+"%"+(D.comision_frec?" · "+D.comision_frec:"")],
+          D.endoso_pct!==""&&D.endoso_pct!==null&&D.endoso_pct!==undefined&&["Endoso",D.endoso_pct+"%"],
+          D.aguantamos&&["Cheque","Se lo aguantamos sin depositar"],
+          D.alias&&["Figura en cheques como",D.alias]
+        ].filter(Boolean);
+        const empezar=(t)=>set("nota",((D.nota||"")+(D.nota&&!/\s$/.test(D.nota)?"\n\n":"")+t).trimStart());
+        const guia=[["¿Qué suele pedirnos?","Suele pedirnos "],["¿Cómo y cuándo nos devuelve?","Nos devuelve "],["¿Qué hay que cuidar con esta cuenta?","Lo que hay que cuidar con esta cuenta es "]];
+        return (<div style={{marginTop:10,padding:"18px 20px",borderRadius:12,background:"#0d1420",border:"1px solid #26407a"}}>
+          <div style={{fontSize:14,fontWeight:700,color:"#e8edf5"}}>Contame cómo trabajás con esta cuenta</div>
+          <div style={{fontSize:12,color:"#6b8aad",marginTop:3,lineHeight:1.6}}>Escribilo como se lo explicarías a alguien nuevo en la oficina: qué te pide, cómo se lo das, cuándo y cómo lo devuelve, qué te preocupa. Yo lo ordeno después.</div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",margin:"10px 0 8px"}}>
+            {guia.map(([l,t])=>(<button key={l} onClick={()=>empezar(t)} style={{padding:"3px 11px",borderRadius:14,background:"transparent",border:"1px solid #26407a",color:"#8fb0d0",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>))}
+          </div>
+          <textarea value={D.nota} onChange={e=>set("nota",e.target.value)} rows={7} placeholder={"Ej: Nos pide cheques por unos 10 millones a 30 días, casi siempre cae el 15 o el 17. Le damos la plata y le aguantamos el cheque sin depositarlo, así nos ahorramos el 1,9% del endoso. Esta vez fueron 5 millones porque estábamos cortos de liquidez."} style={{...inp,resize:"vertical",lineHeight:1.6,fontSize:13.5}}/>
+          <div style={{display:"flex",gap:10,alignItems:"center",marginTop:10,flexWrap:"wrap"}}>
+            <button disabled={ia.cargando} onClick={()=>entenderPerfil(c,ctxTxt)} style={{padding:"8px 20px",borderRadius:8,background:"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontFamily:"inherit",fontSize:12.5,fontWeight:700,cursor:ia.cargando?"default":"pointer",opacity:ia.cargando?.6:1}}>{ia.cargando?"Leyendo…":(ia.res?"Volver a entender":"Entender y ordenar")}</button>
+            <span style={{fontSize:11,color:"#5d7494"}}>No se guarda nada hasta que apretes Guardar.</span>
+          </div>
+          {ia.error&&<div style={{marginTop:10,fontSize:12,color:"#f87171"}}>No pude interpretarlo ({ia.error}). Podés completar los campos a mano abajo.</div>}
+          {ia.res&&(<div style={{marginTop:14,padding:"12px 15px",borderRadius:10,background:"rgba(52,211,153,0.06)",border:"1px solid rgba(52,211,153,0.25)"}}>
+            <div style={{fontSize:9.5,letterSpacing:1.6,color:"#34d399",fontWeight:700,textTransform:"uppercase"}}>Esto entendí</div>
+            {ia.res.resumen&&<div style={{fontSize:13,color:"#e2e8f0",marginTop:6,lineHeight:1.6}}>{ia.res.resumen}</div>}
+            {detectados.length>0&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:9}}>{detectados.map(([l,v])=>(<span key={l} style={{fontSize:11,padding:"3px 10px",borderRadius:14,background:"#0a111d",border:"1px solid #26354f",color:"#cbd5e1"}}><span style={{color:"#6b8aad"}}>{l}: </span>{v}</span>))}</div>}
+            {ia.res.preguntas.length>0&&(<div style={{marginTop:11}}>
+              <div style={{fontSize:11,color:"#8fb0d0",marginBottom:6}}>Para conocerla mejor, si querés contame:</div>
+              <div style={{display:"flex",flexDirection:"column",gap:5}}>{ia.res.preguntas.map((q,i)=>(<button key={i} onClick={()=>empezar(q+" ")} style={{textAlign:"left",padding:"6px 11px",borderRadius:8,background:"#0a111d",border:"1px dashed #26407a",color:"#cbd5e1",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>＋ {q}</button>))}</div>
+            </div>)}
+          </div>)}
+          <details style={{marginTop:14}}>
+            <summary style={{fontSize:11.5,color:"#6b8aad",cursor:"pointer"}}>Ajustar los datos a mano</summary>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12,marginTop:10}}>
+              <div style={{gridColumn:"1 / -1"}}><div style={lab}>Cómo operamos con esta cuenta</div><select value={D.tipo} onChange={e=>set("tipo",e.target.value)} style={inp}>{PERFIL_TIPOS.map(([k,l])=>(<option key={k} value={k}>{l}</option>))}</select></div>
+              <div><div style={lab}>Monto habitual por mes ($)</div><input value={D.cupo_mensual} onChange={e=>set("cupo_mensual",e.target.value)} style={inp}/></div>
+              <div><div style={lab}>Plazo habitual (días)</div><input value={D.plazo_dias} onChange={e=>set("plazo_dias",e.target.value)} style={inp}/></div>
+              <div><div style={lab}>Cuándo suele caer</div><input value={D.dia_habitual} onChange={e=>set("dia_habitual",e.target.value)} style={inp}/></div>
+              <div><div style={lab}>Comisión que cobramos (%)</div><input value={D.comision_pct} onChange={e=>set("comision_pct",e.target.value)} style={inp}/></div>
+              <div><div style={lab}>Cada cuánto / sobre qué</div><input value={D.comision_frec} onChange={e=>set("comision_frec",e.target.value)} style={inp}/></div>
+              <div><div style={lab}>Endoso de sus cheques (%)</div><input value={D.endoso_pct} onChange={e=>set("endoso_pct",e.target.value)} placeholder="0 si no descuentan" style={inp}/></div>
+              <div><div style={lab}>Figura en cheques como</div><input value={D.alias} onChange={e=>set("alias",e.target.value)} style={inp}/></div>
+              <div style={{display:"flex",alignItems:"flex-end"}}><label style={{fontSize:12.5,color:"#cbd5e1",display:"flex",gap:8,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={!!D.aguantamos} onChange={e=>set("aguantamos",e.target.checked)}/>Le aguantamos el cheque sin depositar</label></div>
+            </div>
+          </details>
+          <div style={{display:"flex",gap:10,marginTop:16}}>
+            <button onClick={()=>guardarPerfil(c)} style={{padding:"8px 22px",borderRadius:8,background:"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontFamily:"inherit",fontSize:12.5,fontWeight:700,cursor:"pointer"}}>GUARDAR PERFIL</button>
+            <button onClick={()=>{setPerfilAbierto(false);setPerfilIA({cargando:false,res:null,error:""});}} style={{padding:"8px 18px",borderRadius:8,background:"transparent",border:"1px solid #374151",color:"#94a3b8",fontFamily:"inherit",fontSize:12.5,cursor:"pointer"}}>Cancelar</button>
+          </div>
+        </div>);
+      })()}
     </div>);
   };
   const [carVista, setCarVista] = useState("tabla");
