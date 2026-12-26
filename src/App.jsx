@@ -4093,6 +4093,79 @@ function AppInterna({ usuario }) {
   const [clienteActivo, setClienteActivo] = useState(null);
   const [fact, setFact] = useState({ objetivo:"", meses:{} });
   const [posOvr, setPosOvr] = useState({});
+  const [perfiles, setPerfiles] = useState({});          // cliente_id -> perfil de condiciones
+  const [perfilAbierto, setPerfilAbierto] = useState(false);
+  const [perfilDraft, setPerfilDraft] = useState(null);
+  useEffect(()=>{ setPerfilAbierto(false); setPerfilDraft(null); },[clienteActivo]);
+  const PERFIL_TIPOS = [["","Sin definir"],["cheques_aguantados","Le damos plata contra cheque y se lo aguantamos"],["fondeo","Le fondeamos la cuenta y cobramos comisión"],["echeqs","Nos coloca e-cheqs con cupo"],["otro","Otro"]];
+  const perfilVacio = ()=>({tipo:"",cupo_mensual:"",plazo_dias:"",dia_habitual:"",comision_pct:"",comision_frec:"",endoso_pct:"",aguantamos:false,alias:"",nota:""});
+  const guardarPerfil = async (c)=>{
+    const d=perfilDraft||perfilVacio(); const num=(v)=>{const x=parseFloat(String(v).replace(",","."));return isNaN(x)?null:x;};
+    const row={cliente_id:c.id,tipo:d.tipo||"",cupo_mensual:num(d.cupo_mensual)||0,plazo_dias:Math.round(num(d.plazo_dias)||0),dia_habitual:d.dia_habitual||"",comision_pct:num(d.comision_pct)||0,comision_frec:d.comision_frec||"",endoso_pct:num(d.endoso_pct),aguantamos:!!d.aguantamos,alias:(d.alias||"").trim(),nota:d.nota||"",updated_at:new Date().toISOString()};
+    const {error}=await SB.from("cliente_perfil").upsert(row,{onConflict:"cliente_id"});
+    if(error){notify("No se pudo guardar el perfil (¿falta correr migration_cliente_perfil.sql?)",false);return;}
+    setPerfiles(p=>({...p,[c.id]:row})); setPerfilAbierto(false); notify("Perfil guardado");
+  };
+  const renderPerfilCliente = (c) => {
+    const pf=perfiles[c.id]; const abierto=perfilAbierto;
+    const nombreFull=((c.nombre||"")+" "+(c.apellido||"")).trim().toLowerCase();
+    const alias=((pf?.alias)||"").trim().toLowerCase();
+    const delCli=(diferidos||[]).filter(d=>{ const n=(d.cliente||"").trim().toLowerCase(); return n&&(n===nombreFull||n===(c.nombre||"").trim().toLowerCase()||(alias&&n===alias)); });
+    const mesAct=new Date().toLocaleDateString("sv-SE").slice(0,7);
+    const usadoMes=delCli.filter(d=>(d.fecha||"").slice(0,7)===mesAct).reduce((a,d)=>a+(d.nominal||0),0);
+    // historial: comisiones cargadas en la CC y cheques de los últimos 120 días
+    const hace120=new Date(Date.now()-120*86400000).toLocaleDateString("sv-SE");
+    const coms=(c.movimientos||[]).filter(m=>m.fecha>=hace120&&/^\s*comisi[oó]n/i.test(m.nota||""));
+    const pcts={}; coms.forEach(m=>{ const r=/(\d+(?:[.,]\d+)?)\s*%/.exec(m.nota||""); if(r){ const v=r[1].replace(",","."); pcts[v]=(pcts[v]||0)+1; } });
+    const pctTop=Object.entries(pcts).sort((a,b)=>b[1]-a[1])[0];
+    const chs=delCli.filter(d=>(d.fecha||"")>=hace120);
+    const meses=new Set(chs.map(d=>(d.fecha||"").slice(0,7))).size||1;
+    const promMes=chs.reduce((a,d)=>a+(d.nominal||0),0)/meses;
+    const plazoProm=chs.length?Math.round(chs.reduce((a,d)=>a+(d.dias||0),0)/chs.length):0;
+    const tes={}; chs.forEach(d=>{ const k=String(teDif(d)); tes[k]=(tes[k]||0)+1; });
+    const teTop=Object.entries(tes).sort((a,b)=>b[1]-a[1])[0];
+    const inp={background:"#0d1117",border:"1px solid #374151",borderRadius:5,padding:"5px 8px",color:"#e2e8f0",fontSize:12,fontFamily:"inherit",width:"100%",boxSizing:"border-box"};
+    const lab={fontSize:9,letterSpacing:1,color:"#6b7280",textTransform:"uppercase",marginBottom:3};
+    const D=perfilDraft||perfilVacio(); const set=(k,v)=>setPerfilDraft(x=>({...(x||perfilVacio()),[k]:v}));
+    const tipoLbl=(PERFIL_TIPOS.find(t=>t[0]===(pf?.tipo||""))||[])[1];
+    const usar=(k,v)=>{ if(!abierto){ setPerfilDraft(pf?{tipo:pf.tipo||"",cupo_mensual:pf.cupo_mensual||"",plazo_dias:pf.plazo_dias||"",dia_habitual:pf.dia_habitual||"",comision_pct:pf.comision_pct||"",comision_frec:pf.comision_frec||"",endoso_pct:pf.endoso_pct??"",aguantamos:!!pf.aguantamos,alias:pf.alias||"",nota:pf.nota||"",[k]:v}:{...perfilVacio(),[k]:v}); setPerfilAbierto(true);} else set(k,v); };
+    return (<div style={{marginBottom:16,padding:"10px 14px",borderRadius:8,background:"rgba(96,165,250,0.05)",border:"1px solid rgba(96,165,250,0.25)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+        <div style={{fontSize:10,letterSpacing:2,color:"#60a5fa",fontWeight:700}}>PERFIL DEL CLIENTE</div>
+        <button onClick={()=>{ if(abierto){setPerfilAbierto(false);return;} setPerfilDraft(pf?{tipo:pf.tipo||"",cupo_mensual:pf.cupo_mensual||"",plazo_dias:pf.plazo_dias||"",dia_habitual:pf.dia_habitual||"",comision_pct:pf.comision_pct||"",comision_frec:pf.comision_frec||"",endoso_pct:pf.endoso_pct??"",aguantamos:!!pf.aguantamos,alias:pf.alias||"",nota:pf.nota||""}:perfilVacio()); setPerfilAbierto(true); }} style={{padding:"3px 11px",borderRadius:5,background:"transparent",border:"1px solid #60a5fa",color:"#60a5fa",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>{abierto?"Cerrar":(pf?"Editar":"Completar")}</button>
+      </div>
+      {!abierto&&pf&&(<div style={{fontSize:12,color:"#cbd5e1",marginTop:7,lineHeight:1.7}}>
+        {tipoLbl&&<div><b>{tipoLbl}</b></div>}
+        {pf.cupo_mensual>0&&<div>Cupo habitual: <b>${fmt(pf.cupo_mensual)}</b> por mes · usado este mes: <b style={{color:usadoMes>pf.cupo_mensual?"#f87171":"#34d399"}}>${fmt(Math.round(usadoMes))}</b> ({Math.round(usadoMes/pf.cupo_mensual*100)}%){pf.plazo_dias>0?" · a "+pf.plazo_dias+" días":""}{pf.dia_habitual?" · suele caer "+pf.dia_habitual:""}</div>}
+        {pf.comision_pct>0&&<div>Comisión: <b>{pf.comision_pct}%</b>{pf.comision_frec?" "+pf.comision_frec:""}</div>}
+        {pf.endoso_pct!==null&&pf.endoso_pct!==undefined&&<div>Endoso habitual de sus cheques: <b>{pf.endoso_pct}%</b></div>}
+        {pf.aguantamos&&<div>Le aguantamos el cheque sin depositar (ahorramos el endoso).</div>}
+        {pf.nota&&<div style={{color:"#8fb0d0"}}>{pf.nota}</div>}
+      </div>)}
+      {!abierto&&!pf&&<div style={{fontSize:11,color:"#6b7280",marginTop:6}}>Todavía sin condiciones cargadas. Completalo para que la herramienta conozca cómo operás con esta cuenta.</div>}
+      {(pctTop||(chs.length>0))&&(<div style={{marginTop:9,paddingTop:8,borderTop:"1px dashed rgba(96,165,250,0.2)",fontSize:11,color:"#8fb0d0",lineHeight:1.8}}>
+        <div style={{fontSize:9,letterSpacing:1.2,color:"#6b7280",textTransform:"uppercase"}}>Lo que muestra el historial (últimos 120 días)</div>
+        {pctTop&&<div>Comisión más repetida en la CC: <b>{pctTop[0]}%</b> ({pctTop[1]} de {coms.length} cargas) <button onClick={()=>usar("comision_pct",pctTop[0])} style={{marginLeft:6,padding:"1px 8px",borderRadius:4,background:"transparent",border:"1px solid #4ade80",color:"#4ade80",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>Usar</button></div>}
+        {chs.length>0&&<div>{chs.length} cheque(s): ≈ <b>${fmt(Math.round(promMes))}</b> por mes{plazoProm>0?", plazo medio "+plazoProm+" días":""} <button onClick={()=>{usar("cupo_mensual",String(Math.round(promMes)));}} style={{marginLeft:6,padding:"1px 8px",borderRadius:4,background:"transparent",border:"1px solid #4ade80",color:"#4ade80",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>Usar como cupo</button></div>}
+        {teTop&&<div>Endoso más usado en sus cheques: <b>{teTop[0]}%</b></div>}
+      </div>)}
+      {abierto&&(<div style={{marginTop:10}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10}}>
+          <div style={{gridColumn:"1 / -1"}}><div style={lab}>Cómo operamos con esta cuenta</div><select value={D.tipo} onChange={e=>set("tipo",e.target.value)} style={inp}>{PERFIL_TIPOS.map(([k,l])=>(<option key={k} value={k}>{l}</option>))}</select></div>
+          <div><div style={lab}>Cupo / monto habitual por mes ($)</div><input value={D.cupo_mensual} onChange={e=>set("cupo_mensual",e.target.value)} placeholder="10000000" style={inp}/></div>
+          <div><div style={lab}>Plazo habitual (días)</div><input value={D.plazo_dias} onChange={e=>set("plazo_dias",e.target.value)} placeholder="30" style={inp}/></div>
+          <div><div style={lab}>Cuándo suele caer</div><input value={D.dia_habitual} onChange={e=>set("dia_habitual",e.target.value)} placeholder="el 15 o 17 de cada mes" style={inp}/></div>
+          <div><div style={lab}>Comisión que cobramos (%)</div><input value={D.comision_pct} onChange={e=>set("comision_pct",e.target.value)} placeholder="2" style={inp}/></div>
+          <div><div style={lab}>Cada cuánto / sobre qué</div><input value={D.comision_frec} onChange={e=>set("comision_frec",e.target.value)} placeholder="semanal, sobre los pesos prestados" style={inp}/></div>
+          <div><div style={lab}>Endoso habitual de sus cheques (%)</div><input value={D.endoso_pct} onChange={e=>set("endoso_pct",e.target.value)} placeholder="1.9 · 0 si no descuentan" style={inp}/></div>
+          <div><div style={lab}>Nombre con el que figura en los cheques</div><input value={D.alias} onChange={e=>set("alias",e.target.value)} placeholder="si es distinto al de la cuenta" style={inp}/></div>
+          <div style={{display:"flex",alignItems:"flex-end"}}><label style={{fontSize:12,color:"#cbd5e1",display:"flex",gap:7,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={!!D.aguantamos} onChange={e=>set("aguantamos",e.target.checked)}/>Le aguantamos el cheque sin depositar</label></div>
+          <div style={{gridColumn:"1 / -1"}}><div style={lab}>Contexto / notas</div><textarea value={D.nota} onChange={e=>set("nota",e.target.value)} rows={2} placeholder="Ej: nos devuelve los pesos una semana después; el fondeo puede venir en efectivo, transferencia o e-cheqs." style={{...inp,resize:"vertical"}}/></div>
+        </div>
+        <button onClick={()=>guardarPerfil(c)} style={{marginTop:10,padding:"7px 18px",borderRadius:6,background:"#0b1a30",border:"1px solid #60a5fa",color:"#60a5fa",fontFamily:"inherit",fontSize:12,fontWeight:700,cursor:"pointer"}}>GUARDAR PERFIL</button>
+      </div>)}
+    </div>);
+  };
   const [carVista, setCarVista] = useState("tabla");
   const [carSoloId, setCarSoloId] = useState(null);
   const [carF, setCarF] = useState({cli:"",tramo:"todos",endoso:"todos",estado:"pend"});
@@ -4413,6 +4486,7 @@ function AppInterna({ usuario }) {
         // Socios
         const {data:sociosData} = await SB.from("socios").select("*").order("nombre");
         if (sociosData) setSocios(sociosData);
+        try{ const {data:pfs,error:pfErr}=await SB.from("cliente_perfil").select("*"); if(!pfErr&&pfs) setPerfiles(Object.fromEntries(pfs.map(r=>[r.cliente_id,r]))); }catch(_e){}
         const {data:aportesData} = await SB.from("aportes_capital").select("*").order("fecha",{ascending:false});
         if (aportesData) setAportes(aportesData);
         const {data:recaudRows} = await SB.from("recaudadora_transferencias").select("*").order("fecha",{ascending:false});
@@ -7091,6 +7165,7 @@ function AppInterna({ usuario }) {
             <div>
               <button onClick={()=>setClienteActivo(null)} style={{...S.btn(false),marginBottom:14}}>Volver</button>
               <div style={{fontSize:15,fontWeight:700,marginBottom:7}}>{c.nombre} {c.apellido}</div>
+              {renderPerfilCliente(c)}
               <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:18}}>
                 {MONEDAS.map(m=>{ const v=sal[m.id]; if(!v) return null;
                   return <div key={m.id} style={{background:"#111",border:"1px solid "+(v>0?"#f4433633":"#22c55e33"),borderRadius:6,padding:"7px 11px"}}>
@@ -10445,7 +10520,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
             // comisiones cargadas en los últimos 30 días: debe (nos deben) = ingreso nuestro; haber (les debemos) = costo
             let com30=0, comCosto30=0;
             (c.movimientos||[]).forEach(mv=>{ if(!mv.fecha||mv.fecha<hace30||!esComision(mv.nota)) return; const u=aUSD(mv.moneda,Number(mv.monto)||0); if(mv.tipo==="ingreso_transf"||mv.tipo==="ingreso_dep") comCosto30+=u; else com30+=u; });
-            return {c, net, det, com30, comCosto30, comPct:c.comPct||0, nombre:((c.nombre||"")+" "+(c.apellido||"")).trim()||"Cliente"};
+            return {c, net, det, com30, comCosto30, comPct:((perfiles[c.id]?.comision_pct>0)?Number(perfiles[c.id].comision_pct):(c.comPct||0)), nombre:((c.nombre||"")+" "+(c.apellido||"")).trim()||"Cliente"};
           });
           // agrupar cuentas de una misma contraparte
           const grupos = {}; const ccTodos = [];
