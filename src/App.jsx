@@ -4108,12 +4108,17 @@ function AppInterna({ usuario }) {
   };
   const renderPerfilCliente = (c) => {
     const pf=perfiles[c.id]; const abierto=perfilAbierto;
-    const nombreFull=((c.nombre||"")+" "+(c.apellido||"")).trim().toLowerCase();
+    const nombreFull=((c.nombre||"")+" "+(c.apellido||"")).trim();
     const alias=((pf?.alias)||"").trim().toLowerCase();
-    const delCli=(diferidos||[]).filter(d=>{ const n=(d.cliente||"").trim().toLowerCase(); return n&&(n===nombreFull||n===(c.nombre||"").trim().toLowerCase()||(alias&&n===alias)); });
+    const delCli=(diferidos||[]).filter(d=>{ const n=(d.cliente||"").trim().toLowerCase(); return n&&(n===nombreFull.toLowerCase()||n===(c.nombre||"").trim().toLowerCase()||(alias&&n===alias)); });
     const mesAct=new Date().toLocaleDateString("sv-SE").slice(0,7);
     const usadoMes=delCli.filter(d=>(d.fecha||"").slice(0,7)===mesAct).reduce((a,d)=>a+(d.nominal||0),0);
-    // historial: comisiones cargadas en la CC y cheques de los últimos 120 días
+    const cupo=Number(pf?.cupo_mensual)||0; const pctCupo=cupo>0?usadoMes/cupo*100:0;
+    // saldo neto en USD (todas las monedas)
+    const blue=parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0;
+    const sc=saldoCC(c); let netoUSD=0;
+    MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(!v) return; if(m.id==="ARS") netoUSD+=blue>0?v/blue:0; else if(m.id==="USD"||m.id==="USDT") netoUSD+=v; else netoUSD+=v*(parse(ultimoCierre?.cotizaciones?.[m.id])||0); });
+    // historial
     const hace120=new Date(Date.now()-120*86400000).toLocaleDateString("sv-SE");
     const coms=(c.movimientos||[]).filter(m=>m.fecha>=hace120&&/^\s*comisi[oó]n/i.test(m.nota||""));
     const pcts={}; coms.forEach(m=>{ const r=/(\d+(?:[.,]\d+)?)\s*%/.exec(m.nota||""); if(r){ const v=r[1].replace(",","."); pcts[v]=(pcts[v]||0)+1; } });
@@ -4124,33 +4129,75 @@ function AppInterna({ usuario }) {
     const plazoProm=chs.length?Math.round(chs.reduce((a,d)=>a+(d.dias||0),0)/chs.length):0;
     const tes={}; chs.forEach(d=>{ const k=String(teDif(d)); tes[k]=(tes[k]||0)+1; });
     const teTop=Object.entries(tes).sort((a,b)=>b[1]-a[1])[0];
-    const inp={background:"#0d1117",border:"1px solid #374151",borderRadius:5,padding:"5px 8px",color:"#e2e8f0",fontSize:12,fontFamily:"inherit",width:"100%",boxSizing:"border-box"};
-    const lab={fontSize:9,letterSpacing:1,color:"#6b7280",textTransform:"uppercase",marginBottom:3};
-    const D=perfilDraft||perfilVacio(); const set=(k,v)=>setPerfilDraft(x=>({...(x||perfilVacio()),[k]:v}));
+    const comUlt=coms.length?coms.map(m=>m.fecha).sort().slice(-1)[0]:"";
+    // estilos
+    const colorSocio=c.socio==="Manuel Sala"?"#4ade80":c.socio==="Gonzalo Spadafora"?"#38bdf8":"#f59e0b";
+    const ini=((c.nombre||"?")[0]+((c.apellido||"")[0]||"")).toUpperCase();
     const tipoLbl=(PERFIL_TIPOS.find(t=>t[0]===(pf?.tipo||""))||[])[1];
-    const usar=(k,v)=>{ if(!abierto){ setPerfilDraft(pf?{tipo:pf.tipo||"",cupo_mensual:pf.cupo_mensual||"",plazo_dias:pf.plazo_dias||"",dia_habitual:pf.dia_habitual||"",comision_pct:pf.comision_pct||"",comision_frec:pf.comision_frec||"",endoso_pct:pf.endoso_pct??"",aguantamos:!!pf.aguantamos,alias:pf.alias||"",nota:pf.nota||"",[k]:v}:{...perfilVacio(),[k]:v}); setPerfilAbierto(true);} else set(k,v); };
-    return (<div style={{marginBottom:16,padding:"10px 14px",borderRadius:8,background:"rgba(96,165,250,0.05)",border:"1px solid rgba(96,165,250,0.25)"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-        <div style={{fontSize:10,letterSpacing:2,color:"#60a5fa",fontWeight:700}}>PERFIL DEL CLIENTE</div>
-        <button onClick={()=>{ if(abierto){setPerfilAbierto(false);return;} setPerfilDraft(pf?{tipo:pf.tipo||"",cupo_mensual:pf.cupo_mensual||"",plazo_dias:pf.plazo_dias||"",dia_habitual:pf.dia_habitual||"",comision_pct:pf.comision_pct||"",comision_frec:pf.comision_frec||"",endoso_pct:pf.endoso_pct??"",aguantamos:!!pf.aguantamos,alias:pf.alias||"",nota:pf.nota||""}:perfilVacio()); setPerfilAbierto(true); }} style={{padding:"3px 11px",borderRadius:5,background:"transparent",border:"1px solid #60a5fa",color:"#60a5fa",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>{abierto?"Cerrar":(pf?"Editar":"Completar")}</button>
+    const tipoCorto={cheques_aguantados:"Financiación contra cheque",fondeo:"Fondeo con comisión",echeqs:"Colocación de e-cheqs",otro:"Otro"}[pf?.tipo||""]||"";
+    const chip=(t,col)=>(<span style={{fontSize:10,fontWeight:700,letterSpacing:.5,padding:"3px 9px",borderRadius:20,background:col+"1f",border:"1px solid "+col+"55",color:col}}>{t}</span>);
+    const kpi=(l,v,sub,col)=>(<div style={{padding:"11px 14px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740"}}><div style={{fontSize:9,letterSpacing:1.3,color:"#5d7494",textTransform:"uppercase"}}>{l}</div><div style={{fontSize:19,fontWeight:700,color:col||"#e8edf5",fontFamily:"monospace",marginTop:3}}>{v}</div>{sub&&<div style={{fontSize:10.5,color:"#6b8aad",marginTop:2}}>{sub}</div>}</div>);
+    const fila=(l,v)=>v?(<div style={{display:"flex",justifyContent:"space-between",gap:12,padding:"7px 0",borderBottom:"1px solid #16203a",fontSize:12.5}}><span style={{color:"#6b8aad"}}>{l}</span><span style={{color:"#e2e8f0",textAlign:"right"}}>{v}</span></div>):null;
+    const panel=(titulo,hijos)=>(<div style={{padding:"12px 15px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740"}}><div style={{fontSize:9.5,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase",marginBottom:6}}>{titulo}</div>{hijos}</div>);
+    const draftDe=(x)=>x?{tipo:x.tipo||"",cupo_mensual:x.cupo_mensual||"",plazo_dias:x.plazo_dias||"",dia_habitual:x.dia_habitual||"",comision_pct:x.comision_pct||"",comision_frec:x.comision_frec||"",endoso_pct:x.endoso_pct??"",aguantamos:!!x.aguantamos,alias:x.alias||"",nota:x.nota||""}:perfilVacio();
+    const D=perfilDraft||perfilVacio(); const set=(k,v)=>setPerfilDraft(x=>({...(x||perfilVacio()),[k]:v}));
+    const usar=(k,v)=>{ if(!abierto){ setPerfilDraft({...draftDe(pf),[k]:v}); setPerfilAbierto(true);} else set(k,v); };
+    const inp={background:"#0a111d",border:"1px solid #26354f",borderRadius:6,padding:"7px 10px",color:"#e2e8f0",fontSize:12.5,fontFamily:"inherit",width:"100%",boxSizing:"border-box"};
+    const lab={fontSize:9.5,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",marginBottom:4};
+    const btnUsar=(fn,t)=>(<button onClick={fn} style={{marginLeft:8,padding:"1px 9px",borderRadius:12,background:"transparent",border:"1px solid #34d399",color:"#34d399",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>{t||"Usar"}</button>);
+    return (<div style={{marginBottom:18}}>
+      {/* Encabezado */}
+      <div style={{padding:"18px 20px",borderRadius:14,background:"linear-gradient(135deg,#101c33 0%,#0b1322 70%)",border:"1px solid #1f3050",display:"flex",gap:16,alignItems:"center",flexWrap:"wrap"}}>
+        <div style={{width:60,height:60,borderRadius:"50%",background:colorSocio+"22",border:"2px solid "+colorSocio,color:colorSocio,display:"flex",alignItems:"center",justifyContent:"center",fontSize:21,fontWeight:800,flexShrink:0}}>{ini}</div>
+        <div style={{flex:"1 1 220px",minWidth:0}}>
+          <div style={{fontSize:21,fontWeight:700,color:"#f1f5f9"}}>{nombreFull}</div>
+          <div style={{fontSize:11.5,color:"#6b8aad",marginTop:2}}>Cuenta corriente · <span style={{color:colorSocio}}>{c.socio||"Sin socio"}</span></div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:9}}>
+            {tipoCorto&&chip(tipoCorto,"#60a5fa")}
+            {pf?.comision_pct>0&&chip("Comisión "+pf.comision_pct+"%"+(pf.comision_frec?" · "+pf.comision_frec:""),"#22d3ee")}
+            {pf?.aguantamos&&chip("Le aguantamos el cheque","#a78bfa")}
+            {c.moroso&&chip("MOROSO","#f87171")}
+            {!pf&&chip("Perfil sin completar","#64748b")}
+          </div>
+        </div>
+        <button onClick={()=>{ if(abierto){setPerfilAbierto(false);return;} setPerfilDraft(draftDe(pf)); setPerfilAbierto(true); }} style={{padding:"8px 16px",borderRadius:8,background:abierto?"transparent":"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>{abierto?"Cerrar edición":(pf?"Editar perfil":"Completar perfil")}</button>
       </div>
-      {!abierto&&pf&&(<div style={{fontSize:12,color:"#cbd5e1",marginTop:7,lineHeight:1.7}}>
-        {tipoLbl&&<div><b>{tipoLbl}</b></div>}
-        {pf.cupo_mensual>0&&<div>Cupo habitual: <b>${fmt(pf.cupo_mensual)}</b> por mes · usado este mes: <b style={{color:usadoMes>pf.cupo_mensual?"#f87171":"#34d399"}}>${fmt(Math.round(usadoMes))}</b> ({Math.round(usadoMes/pf.cupo_mensual*100)}%){pf.plazo_dias>0?" · a "+pf.plazo_dias+" días":""}{pf.dia_habitual?" · suele caer "+pf.dia_habitual:""}</div>}
-        {pf.comision_pct>0&&<div>Comisión: <b>{pf.comision_pct}%</b>{pf.comision_frec?" "+pf.comision_frec:""}</div>}
-        {pf.endoso_pct!==null&&pf.endoso_pct!==undefined&&<div>Endoso habitual de sus cheques: <b>{pf.endoso_pct}%</b></div>}
-        {pf.aguantamos&&<div>Le aguantamos el cheque sin depositar (ahorramos el endoso).</div>}
-        {pf.nota&&<div style={{color:"#8fb0d0"}}>{pf.nota}</div>}
+      {/* Indicadores */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10,marginTop:10}}>
+        {kpi("Saldo neto",(netoUSD>=0?"":"-")+"USD "+fmt(Math.round(Math.abs(netoUSD))),netoUSD>1?"nos debe":netoUSD<-1?"le debemos":"en cero",netoUSD>1?"#34d399":netoUSD<-1?"#f59e0b":"#e8edf5")}
+        {cupo>0?(<div style={{padding:"11px 14px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740"}}>
+          <div style={{fontSize:9,letterSpacing:1.3,color:"#5d7494",textTransform:"uppercase"}}>Cupo del mes</div>
+          <div style={{fontSize:19,fontWeight:700,color:pctCupo>100?"#f87171":"#e8edf5",fontFamily:"monospace",marginTop:3}}>{Math.round(pctCupo)}%</div>
+          <div style={{height:6,borderRadius:3,background:"#16203a",marginTop:6,overflow:"hidden"}}><div style={{height:"100%",width:Math.min(100,pctCupo)+"%",background:pctCupo>100?"#f87171":pctCupo>80?"#f59e0b":"#34d399"}}/></div>
+          <div style={{fontSize:10.5,color:"#6b8aad",marginTop:4}}>${fmt(Math.round(usadoMes))} de ${fmt(cupo)}</div></div>):kpi("Cupo del mes","—","sin cupo definido")}
+        {kpi("Plazo habitual",pf?.plazo_dias>0?pf.plazo_dias+" días":"—",pf?.dia_habitual||"")}
+        {kpi("Endoso de sus cheques",pf?.endoso_pct!==null&&pf?.endoso_pct!==undefined?pf.endoso_pct+"%":"—",pf?.endoso_pct===0?"cobramos el nominal":"")}
+      </div>
+      {/* Detalle */}
+      {!abierto&&(<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:10,marginTop:10}}>
+        {panel("Cómo operamos",<div>
+          {fila("Operatoria",tipoLbl&&pf?.tipo?tipoLbl:"")}
+          {fila("Monto habitual",cupo>0?"$"+fmt(cupo)+" por mes":"")}
+          {fila("Cuándo suele caer",pf?.dia_habitual)}
+          {fila("Comisión",pf?.comision_pct>0?pf.comision_pct+"%"+(pf.comision_frec?" · "+pf.comision_frec:""):"")}
+          {fila("Figura en cheques como",pf?.alias)}
+          {pf?.aguantamos&&fila("Cheque","Se lo aguantamos sin depositar")}
+          {!pf&&<div style={{fontSize:12,color:"#6b7280",padding:"8px 0"}}>Todavía no hay condiciones cargadas. Completá el perfil para que la herramienta conozca cómo operás con esta cuenta.</div>}
+        </div>)}
+        {panel("Actividad · últimos 120 días",<div>
+          {chs.length===0&&coms.length===0&&<div style={{fontSize:12,color:"#6b7280",padding:"8px 0"}}>Sin cheques ni comisiones registradas en el período.</div>}
+          {chs.length>0&&fila("Cheques",chs.length+" · ≈ $"+fmt(Math.round(promMes))+" por mes")}
+          {chs.length>0&&plazoProm>0&&fila("Plazo medio",plazoProm+" días")}
+          {teTop&&fila("Endoso más usado",teTop[0]+"%")}
+          {coms.length>0&&fila("Comisiones cargadas",coms.length+(comUlt?" · última "+comUlt:""))}
+          {pctTop&&(<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",fontSize:12.5}}><span style={{color:"#6b8aad"}}>Comisión más repetida</span><span style={{color:"#e2e8f0"}}>{pctTop[0]}% ({pctTop[1]} cargas){!(pf?.comision_pct>0)&&btnUsar(()=>usar("comision_pct",pctTop[0]),"Usar")}</span></div>)}
+          {chs.length>0&&!(cupo>0)&&(<div style={{padding:"4px 0",fontSize:12}}><span style={{color:"#6b8aad"}}>Sugerencia de cupo</span>{btnUsar(()=>usar("cupo_mensual",String(Math.round(promMes))),"Usar $"+fmt(Math.round(promMes)))}</div>)}
+        </div>)}
+        {pf?.nota&&(<div style={{gridColumn:"1 / -1",padding:"12px 15px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740",borderLeft:"3px solid #60a5fa"}}><div style={{fontSize:9.5,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase",marginBottom:5}}>Contexto</div><div style={{fontSize:13,color:"#cbd5e1",lineHeight:1.6}}>{pf.nota}</div></div>)}
       </div>)}
-      {!abierto&&!pf&&<div style={{fontSize:11,color:"#6b7280",marginTop:6}}>Todavía sin condiciones cargadas. Completalo para que la herramienta conozca cómo operás con esta cuenta.</div>}
-      {(pctTop||(chs.length>0))&&(<div style={{marginTop:9,paddingTop:8,borderTop:"1px dashed rgba(96,165,250,0.2)",fontSize:11,color:"#8fb0d0",lineHeight:1.8}}>
-        <div style={{fontSize:9,letterSpacing:1.2,color:"#6b7280",textTransform:"uppercase"}}>Lo que muestra el historial (últimos 120 días)</div>
-        {pctTop&&<div>Comisión más repetida en la CC: <b>{pctTop[0]}%</b> ({pctTop[1]} de {coms.length} cargas) <button onClick={()=>usar("comision_pct",pctTop[0])} style={{marginLeft:6,padding:"1px 8px",borderRadius:4,background:"transparent",border:"1px solid #4ade80",color:"#4ade80",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>Usar</button></div>}
-        {chs.length>0&&<div>{chs.length} cheque(s): ≈ <b>${fmt(Math.round(promMes))}</b> por mes{plazoProm>0?", plazo medio "+plazoProm+" días":""} <button onClick={()=>{usar("cupo_mensual",String(Math.round(promMes)));}} style={{marginLeft:6,padding:"1px 8px",borderRadius:4,background:"transparent",border:"1px solid #4ade80",color:"#4ade80",fontSize:10,cursor:"pointer",fontFamily:"inherit"}}>Usar como cupo</button></div>}
-        {teTop&&<div>Endoso más usado en sus cheques: <b>{teTop[0]}%</b></div>}
-      </div>)}
-      {abierto&&(<div style={{marginTop:10}}>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10}}>
+      {/* Edición */}
+      {abierto&&(<div style={{marginTop:10,padding:"16px 18px",borderRadius:12,background:"#0d1420",border:"1px solid #26407a"}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12}}>
           <div style={{gridColumn:"1 / -1"}}><div style={lab}>Cómo operamos con esta cuenta</div><select value={D.tipo} onChange={e=>set("tipo",e.target.value)} style={inp}>{PERFIL_TIPOS.map(([k,l])=>(<option key={k} value={k}>{l}</option>))}</select></div>
           <div><div style={lab}>Cupo / monto habitual por mes ($)</div><input value={D.cupo_mensual} onChange={e=>set("cupo_mensual",e.target.value)} placeholder="10000000" style={inp}/></div>
           <div><div style={lab}>Plazo habitual (días)</div><input value={D.plazo_dias} onChange={e=>set("plazo_dias",e.target.value)} placeholder="30" style={inp}/></div>
@@ -4159,10 +4206,13 @@ function AppInterna({ usuario }) {
           <div><div style={lab}>Cada cuánto / sobre qué</div><input value={D.comision_frec} onChange={e=>set("comision_frec",e.target.value)} placeholder="semanal, sobre los pesos prestados" style={inp}/></div>
           <div><div style={lab}>Endoso habitual de sus cheques (%)</div><input value={D.endoso_pct} onChange={e=>set("endoso_pct",e.target.value)} placeholder="1.9 · 0 si no descuentan" style={inp}/></div>
           <div><div style={lab}>Nombre con el que figura en los cheques</div><input value={D.alias} onChange={e=>set("alias",e.target.value)} placeholder="si es distinto al de la cuenta" style={inp}/></div>
-          <div style={{display:"flex",alignItems:"flex-end"}}><label style={{fontSize:12,color:"#cbd5e1",display:"flex",gap:7,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={!!D.aguantamos} onChange={e=>set("aguantamos",e.target.checked)}/>Le aguantamos el cheque sin depositar</label></div>
-          <div style={{gridColumn:"1 / -1"}}><div style={lab}>Contexto / notas</div><textarea value={D.nota} onChange={e=>set("nota",e.target.value)} rows={2} placeholder="Ej: nos devuelve los pesos una semana después; el fondeo puede venir en efectivo, transferencia o e-cheqs." style={{...inp,resize:"vertical"}}/></div>
+          <div style={{display:"flex",alignItems:"flex-end"}}><label style={{fontSize:12.5,color:"#cbd5e1",display:"flex",gap:8,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={!!D.aguantamos} onChange={e=>set("aguantamos",e.target.checked)}/>Le aguantamos el cheque sin depositar</label></div>
+          <div style={{gridColumn:"1 / -1"}}><div style={lab}>Contexto / notas</div><textarea value={D.nota} onChange={e=>set("nota",e.target.value)} rows={3} placeholder="Ej: nos devuelve los pesos una semana después; el fondeo puede venir en efectivo, transferencia o e-cheqs." style={{...inp,resize:"vertical"}}/></div>
         </div>
-        <button onClick={()=>guardarPerfil(c)} style={{marginTop:10,padding:"7px 18px",borderRadius:6,background:"#0b1a30",border:"1px solid #60a5fa",color:"#60a5fa",fontFamily:"inherit",fontSize:12,fontWeight:700,cursor:"pointer"}}>GUARDAR PERFIL</button>
+        <div style={{display:"flex",gap:10,marginTop:14}}>
+          <button onClick={()=>guardarPerfil(c)} style={{padding:"8px 22px",borderRadius:8,background:"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontFamily:"inherit",fontSize:12.5,fontWeight:700,cursor:"pointer"}}>GUARDAR PERFIL</button>
+          <button onClick={()=>setPerfilAbierto(false)} style={{padding:"8px 18px",borderRadius:8,background:"transparent",border:"1px solid #374151",color:"#94a3b8",fontFamily:"inherit",fontSize:12.5,cursor:"pointer"}}>Cancelar</button>
+        </div>
       </div>)}
     </div>);
   };
@@ -7164,7 +7214,6 @@ function AppInterna({ usuario }) {
           return (
             <div>
               <button onClick={()=>setClienteActivo(null)} style={{...S.btn(false),marginBottom:14}}>Volver</button>
-              <div style={{fontSize:15,fontWeight:700,marginBottom:7}}>{c.nombre} {c.apellido}</div>
               {renderPerfilCliente(c)}
               <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:18}}>
                 {MONEDAS.map(m=>{ const v=sal[m.id]; if(!v) return null;
