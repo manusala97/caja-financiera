@@ -4096,24 +4096,26 @@ function AppInterna({ usuario }) {
   const [perfiles, setPerfiles] = useState({});          // cliente_id -> perfil de condiciones
   const [perfilAbierto, setPerfilAbierto] = useState(false);
   const [perfilDraft, setPerfilDraft] = useState(null);
-  const [perfilIA, setPerfilIA] = useState({cargando:false,res:null,error:""});
+  const [perfilIA, setPerfilIA] = useState({cargando:false,res:null,error:"",ronda:0,hechas:[]});
   const entenderPerfil = async (c, ctxTxt) => {
     const D=perfilDraft||perfilVacio(); const texto=(D.nota||"").trim();
     if(texto.length<15){ notify("Contame un poco más sobre cómo trabajás con esta cuenta",false); return; }
-    setPerfilIA({cargando:true,res:null,error:""});
+    const ronda=(perfilIA.ronda||0)+1; const hechas=perfilIA.hechas||[]; const maxPreg=ronda===1?2:(ronda===2?1:0);
+    setPerfilIA(x=>({...x,cargando:true,error:""}));
     try{
-      const sys="Sos el asistente de una casa de cambio y financiera de Buenos Aires. El dueño te cuenta, con sus palabras, cómo trabaja con una cuenta corriente de un cliente. Tu trabajo: (1) ordenar lo que dijo en campos concretos SIN inventar nada que no haya dicho, (2) resumirlo en 1-2 frases claras en español rioplatense, (3) proponer hasta 3 preguntas cortas y abiertas que ayuden a conocer mejor la relación con esa cuenta (cosas que faltan o que no quedaron claras: qué pasa si se atrasa, tope que no pasarían, cómo se dan cuenta de que va a pedir, qué cuidan). Respondé SOLO un JSON válido, sin texto extra ni markdown, con esta forma exacta: {\"resumen\":\"...\",\"tipo\":\"cheques_aguantados|fondeo|echeqs|otro|\",\"cupo_mensual\":numero|null,\"tope_financiamiento\":numero|null,\"plazo_dias\":numero|null,\"dia_habitual\":\"...\"|null,\"comision_pct\":numero|null,\"comision_frec\":\"...\"|null,\"endoso_pct\":numero|null,\"aguantamos\":true|false|null,\"alias\":\"...\"|null,\"preguntas\":[\"...\"]}. Diferencia importante: cupo_mensual es cuánto dinero se mueve o se le da por mes; tope_financiamiento es el saldo máximo de deuda que toleramos tener con esa cuenta en un momento dado (una referencia, aunque a veces se supere). Si el dueño habla de no exceder X de financiamiento, eso es tope_financiamiento, NO cupo_mensual. Significados: cheques_aguantados = le damos plata contra cheque y se lo aguantamos sin depositar; fondeo = le fondeamos la cuenta y cobramos comisión; echeqs = nos coloca e-cheqs con cupo. Los montos van en pesos sin separadores (10 millones = 10000000). endoso_pct es lo que nos descuentan al depositar/endosar sus cheques (0 si dijo que no nos descuentan nada). Si algo no se dijo, null.";
-      const msg="Cuenta: "+((c.nombre||"")+" "+(c.apellido||"")).trim()+"\n"+(ctxTxt?"Datos del sistema (solo como contexto, no los uses para completar campos que el dueño no mencionó):\n"+ctxTxt+"\n\n":"")+"Lo que cuenta el dueño:\n"+texto;
+      const sys="Sos el asistente de una casa de cambio y financiera de Buenos Aires. El dueño te cuenta, con sus palabras, cómo trabaja con una cuenta corriente de un cliente. Tu trabajo: (1) ordenar lo que dijo en campos concretos SIN inventar nada que no haya dicho, (2) resumirlo en 1-2 frases claras en español rioplatense, (3) proponer como máximo "+maxPreg+" pregunta(s) corta(s) y abierta(s), SOLO si falta algo realmente importante para entender la relación con esa cuenta. Si lo que contó alcanza, devolvé preguntas vacío: no hace falta preguntar por preguntar. Nunca repitas ni reformules preguntas que ya se hicieron, y no preguntes por algo que ya está contestado en el texto. Respondé SOLO un JSON válido, sin texto extra ni markdown, con esta forma exacta: {\"resumen\":\"...\",\"tipo\":\"cheques_aguantados|fondeo|echeqs|otro|\",\"cupo_mensual\":numero|null,\"tope_financiamiento\":numero|null,\"plazo_dias\":numero|null,\"dia_habitual\":\"...\"|null,\"comision_pct\":numero|null,\"comision_frec\":\"...\"|null,\"endoso_pct\":numero|null,\"aguantamos\":true|false|null,\"alias\":\"...\"|null,\"preguntas\":[\"...\"]}. Diferencia importante: cupo_mensual es cuánto dinero se mueve o se le da por mes; tope_financiamiento es el saldo máximo de deuda que toleramos tener con esa cuenta en un momento dado (una referencia, aunque a veces se supere). Si el dueño habla de no exceder X de financiamiento, eso es tope_financiamiento, NO cupo_mensual. Significados: cheques_aguantados = le damos plata contra cheque y se lo aguantamos sin depositar; fondeo = le fondeamos la cuenta y cobramos comisión; echeqs = nos coloca e-cheqs con cupo. Los montos van en pesos sin separadores (10 millones = 10000000). endoso_pct es lo que nos descuentan al depositar/endosar sus cheques (0 si dijo que no nos descuentan nada). Si algo no se dijo, null.";
+      const msg="Cuenta: "+((c.nombre||"")+" "+(c.apellido||"")).trim()+"\n"+(ctxTxt?"Datos del sistema (solo como contexto, no los uses para completar campos que el dueño no mencionó):\n"+ctxTxt+"\n\n":"")+(hechas.length?"Preguntas que ya se le hicieron (no las repitas):\n- "+hechas.join("\n- ")+"\n\n":"")+"Lo que cuenta el dueño:\n"+texto;
       const resp=await fetch("/api/anthropic",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:900,system:sys,messages:[{role:"user",content:msg}]})});
       const data=await resp.json(); if(!resp.ok) throw new Error(data?.error?.message||resp.statusText);
       const raw=(data.content||[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("\n"); const i=raw.indexOf("{"), j=raw.lastIndexOf("}"); if(i<0||j<0) throw new Error("Respuesta sin formato: "+(raw.slice(0,160)||"vacía ("+(data.stop_reason||"sin motivo")+")"));
       const r=JSON.parse(raw.slice(i,j+1));
       const nz=(v)=>v===null||v===undefined||v===""?null:v;
       setPerfilDraft(x=>{ const b=x||perfilVacio(); return {...b, tipo:nz(r.tipo)??b.tipo, cupo_mensual:nz(r.cupo_mensual)??b.cupo_mensual, tope_financiamiento:nz(r.tope_financiamiento)??b.tope_financiamiento, plazo_dias:nz(r.plazo_dias)??b.plazo_dias, dia_habitual:nz(r.dia_habitual)??b.dia_habitual, comision_pct:nz(r.comision_pct)??b.comision_pct, comision_frec:nz(r.comision_frec)??b.comision_frec, endoso_pct:nz(r.endoso_pct)??b.endoso_pct, aguantamos:r.aguantamos===true?true:(r.aguantamos===false?false:b.aguantamos), alias:nz(r.alias)??b.alias}; });
-      setPerfilIA({cargando:false,res:{resumen:r.resumen||"",preguntas:Array.isArray(r.preguntas)?r.preguntas.slice(0,3):[]},error:""});
-    }catch(e){ setPerfilIA({cargando:false,res:null,error:String(e.message||e)}); }
+      const pregs=Array.isArray(r.preguntas)?r.preguntas.slice(0,maxPreg):[];
+      setPerfilIA({cargando:false,res:{resumen:r.resumen||"",preguntas:pregs},error:"",ronda,hechas:[...hechas,...pregs]});
+    }catch(e){ setPerfilIA(x=>({...x,cargando:false,res:null,error:String(e.message||e)})); }
   };
-  useEffect(()=>{ setPerfilAbierto(false); setPerfilDraft(null); setPerfilIA({cargando:false,res:null,error:""}); },[clienteActivo]);
+  useEffect(()=>{ setPerfilAbierto(false); setPerfilDraft(null); setPerfilIA({cargando:false,res:null,error:"",ronda:0,hechas:[]}); },[clienteActivo]);
   const PERFIL_TIPOS = [["","Sin definir"],["cheques_aguantados","Le damos plata contra cheque y se lo aguantamos"],["fondeo","Le fondeamos la cuenta y cobramos comisión"],["echeqs","Nos coloca e-cheqs con cupo"],["otro","Otro"]];
   const perfilVacio = ()=>({tipo:"",cupo_mensual:"",tope_financiamiento:"",plazo_dias:"",dia_habitual:"",comision_pct:"",comision_frec:"",endoso_pct:"",aguantamos:false,alias:"",nota:""});
   const guardarPerfil = async (c)=>{
@@ -4258,8 +4260,9 @@ function AppInterna({ usuario }) {
             <div style={{fontSize:9.5,letterSpacing:1.6,color:"#34d399",fontWeight:700,textTransform:"uppercase"}}>Esto entendí</div>
             {ia.res.resumen&&<div style={{fontSize:13,color:"#e2e8f0",marginTop:6,lineHeight:1.6}}>{ia.res.resumen}</div>}
             {detectados.length>0&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:9}}>{detectados.map(([l,v])=>(<span key={l} style={{fontSize:11,padding:"3px 10px",borderRadius:14,background:"#0a111d",border:"1px solid #26354f",color:"#cbd5e1"}}><span style={{color:"#6b8aad"}}>{l}: </span>{v}</span>))}</div>}
+            {ia.res.preguntas.length===0&&<div style={{marginTop:10,fontSize:12,color:"#34d399"}}>Con esto me alcanza. Si está bien, guardá el perfil.</div>}
             {ia.res.preguntas.length>0&&(<div style={{marginTop:11}}>
-              <div style={{fontSize:11,color:"#8fb0d0",marginBottom:6}}>Para conocerla mejor, si querés contame:</div>
+              <div style={{fontSize:11,color:"#8fb0d0",marginBottom:6}}>Si querés, contame (es opcional):</div>
               <div style={{display:"flex",flexDirection:"column",gap:5}}>{ia.res.preguntas.map((q,i)=>(<button key={i} onClick={()=>empezar(q+" ")} style={{textAlign:"left",padding:"6px 11px",borderRadius:8,background:"#0a111d",border:"1px dashed #26407a",color:"#cbd5e1",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>＋ {q}</button>))}</div>
             </div>)}
           </div>)}
@@ -4280,7 +4283,7 @@ function AppInterna({ usuario }) {
           </details>
           <div style={{display:"flex",gap:10,marginTop:16}}>
             <button onClick={()=>guardarPerfil(c)} style={{padding:"8px 22px",borderRadius:8,background:"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontFamily:"inherit",fontSize:12.5,fontWeight:700,cursor:"pointer"}}>GUARDAR PERFIL</button>
-            <button onClick={()=>{setPerfilAbierto(false);setPerfilIA({cargando:false,res:null,error:""});}} style={{padding:"8px 18px",borderRadius:8,background:"transparent",border:"1px solid #374151",color:"#94a3b8",fontFamily:"inherit",fontSize:12.5,cursor:"pointer"}}>Cancelar</button>
+            <button onClick={()=>{setPerfilAbierto(false);setPerfilIA({cargando:false,res:null,error:"",ronda:0,hechas:[]});}} style={{padding:"8px 18px",borderRadius:8,background:"transparent",border:"1px solid #374151",color:"#94a3b8",fontFamily:"inherit",fontSize:12.5,cursor:"pointer"}}>Cancelar</button>
           </div>
         </div>);
       })()}
