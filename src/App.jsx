@@ -4104,7 +4104,7 @@ function AppInterna({ usuario }) {
     try{
       const sys="Sos el asistente de una casa de cambio y financiera de Buenos Aires. El dueño te cuenta, con sus palabras, cómo trabaja con una cuenta corriente de un cliente. Tu trabajo: (1) ordenar lo que dijo en campos concretos SIN inventar nada que no haya dicho, (2) resumirlo en 1-2 frases claras en español rioplatense, (3) proponer hasta 3 preguntas cortas y abiertas que ayuden a conocer mejor la relación con esa cuenta (cosas que faltan o que no quedaron claras: qué pasa si se atrasa, tope que no pasarían, cómo se dan cuenta de que va a pedir, qué cuidan). Respondé SOLO un JSON válido, sin texto extra ni markdown, con esta forma exacta: {\"resumen\":\"...\",\"tipo\":\"cheques_aguantados|fondeo|echeqs|otro|\",\"cupo_mensual\":numero|null,\"plazo_dias\":numero|null,\"dia_habitual\":\"...\"|null,\"comision_pct\":numero|null,\"comision_frec\":\"...\"|null,\"endoso_pct\":numero|null,\"aguantamos\":true|false|null,\"alias\":\"...\"|null,\"preguntas\":[\"...\"]}. Significados: cheques_aguantados = le damos plata contra cheque y se lo aguantamos sin depositar; fondeo = le fondeamos la cuenta y cobramos comisión; echeqs = nos coloca e-cheqs con cupo. Los montos van en pesos sin separadores (10 millones = 10000000). endoso_pct es lo que nos descuentan al depositar/endosar sus cheques (0 si dijo que no nos descuentan nada). Si algo no se dijo, null.";
       const msg="Cuenta: "+((c.nombre||"")+" "+(c.apellido||"")).trim()+"\n"+(ctxTxt?"Datos del sistema (solo como contexto, no los uses para completar campos que el dueño no mencionó):\n"+ctxTxt+"\n\n":"")+"Lo que cuenta el dueño:\n"+texto;
-      const resp=await fetch("/api/anthropic",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-5",max_tokens:900,system:sys,messages:[{role:"user",content:msg}]})});
+      const resp=await fetch("/api/anthropic",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:900,system:sys,messages:[{role:"user",content:msg}]})});
       const data=await resp.json(); if(!resp.ok) throw new Error(data?.error?.message||resp.statusText);
       const raw=data.content?.[0]?.text||""; const i=raw.indexOf("{"), j=raw.lastIndexOf("}"); if(i<0||j<0) throw new Error("Respuesta sin formato");
       const r=JSON.parse(raw.slice(i,j+1));
@@ -12122,7 +12122,7 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
           "anthropic-beta": "prompt-caching-2024-07-31"
         },
         body: JSON.stringify({
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",
           max_tokens: 2048,
           system: [
             {
