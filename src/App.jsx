@@ -11259,6 +11259,8 @@ const TOOLS_IA = [
   {name:"saldos_cuentas",description:"Lista los saldos actuales de las cuentas corrientes de clientes, por moneda, con el neto convertido a USD. Convención: saldo positivo = el cliente le debe a STS; negativo = STS le debe al cliente. Podés filtrar por nombre y fijar un tipo de cambio propio para los pesos (por ejemplo dolarizar a 1685).",input_schema:{type:"object",properties:{buscar:{type:"string",description:"Texto a buscar en el nombre de la cuenta (opcional)."},tc_ars:{type:"number",description:"Pesos por dólar para convertir los ARS a USD (opcional; si falta usa el dólar blue venta del último cierre)."},solo_con_saldo:{type:"boolean",description:"Si true (por defecto) omite cuentas en cero."}},required:[]}},
   {name:"cheques_cartera",description:"Lista los cheques diferidos de la cartera con cliente, nominal, vencimiento, días, lo que se le pagó al cliente, el endoso (lo que nos descuentan al cobrarlos, 1,9% por defecto) y el valor neto a cobrar.",input_schema:{type:"object",properties:{cliente:{type:"string",description:"Filtrar por nombre de cliente (opcional)."},incluir_cobrados:{type:"boolean"}},required:[]}},
   {name:"perfil_cliente",description:"Devuelve el perfil cargado de una cuenta: cómo se opera con ella, monto mensual, tope de financiamiento, plazo, comisión, endoso habitual y las notas de Manu.",input_schema:{type:"object",properties:{cliente:{type:"string"}},required:["cliente"]}},
+  {name:"recordar",description:"Guarda en la memoria permanente del asistente un dato duradero que Manu te enseña: una regla de cómo trabajan, una convención, una preferencia, una aclaración sobre un cliente o cuenta. Usala cuando Manu te corrige o te explica algo que conviene saber siempre. NO guardes datos del momento (cotización del día, un monto puntual).",input_schema:{type:"object",properties:{texto:{type:"string",description:"El dato, redactado claro y autosuficiente."},tema:{type:"string",description:"Etiqueta corta (opcional), ej: cuentas, cheques, formato."}},required:["texto"]}},
+  {name:"olvidar",description:"Borra de la memoria un dato que ya no vale. Usá el id que figura en la lista de memoria.",input_schema:{type:"object",properties:{id:{type:"number"}},required:["id"]}},
   {name:"calcular",description:"Calculadora exacta. Usala para sumas, restas, multiplicaciones, divisiones y porcentajes en lugar de hacer cuentas de cabeza. Expresión con números (punto decimal), + - * / y paréntesis.",input_schema:{type:"object",properties:{expresion:{type:"string"}},required:["expresion"]}},
   {name:"generar_archivo",description:"Genera un archivo descargable (pdf, xlsx o csv) para compartir con los socios u otras personas: planes de pago, listados, resúmenes. Pasá los datos ya calculados. El archivo aparece como botón de descarga en el chat.",input_schema:{type:"object",properties:{nombre:{type:"string",description:"Nombre del archivo sin extensión."},titulo:{type:"string"},formato:{type:"string",enum:["pdf","xlsx","csv"]},resumen:{type:"array",description:"Datos clave arriba de la tabla (etiqueta y valor).",items:{type:"object",properties:{etiqueta:{type:"string"},valor:{type:"string"}},required:["etiqueta","valor"]}},columnas:{type:"array",items:{type:"string"}},filas:{type:"array",items:{type:"array",items:{type:"string"}}},notas:{type:"string",description:"Texto al pie (opcional)."}},required:["nombre","titulo","formato","columnas","filas"]}}
 ];
@@ -11387,7 +11389,7 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ul
     if (/cheque|diferido|endoso|descont/.test(p)) return "cheques";
     if (/posici[oó]n|saldo.*(cc|cuenta)|cu[aá]nto.*(debo|le debo|me deben)|foto.*pos|resumen.*socios/.test(p)) return "posicion";
     if (/resumen.*(d[ií]a|hoy|ayer)|cierre.*d[ií]a|validar.*d[ií]a|qu[eé].*hicimos/.test(p)) return "resumen_dia";
-    if (/reconcil|cuadr[ao]|diferencia.*(caja|saldo|total)|perdi[óo]|falt[ao]|sobr[ao]|no.*(cierra|cuadra|bate)|por.*(qu[eé]|donde).*(cambi[oó]|baj[oó]|subi[oó]|vari[oó])|movimiento.*(entre|de)\s*(ayer|jueves|lunes|martes|mi[eé]rcoles|viernes|s[aá]bado|domingo)/.test(p)) return "reconciliacion_caja";
+    if (/reconcil|cuadr[ao]|diferencia.*(caja|saldo|total)|no.*(cierra|cuadra|bate)|por.*(qu[eé]|donde).*(cambi[oó]|baj[oó]|subi[oó]|vari[oó])|movimiento.*(entre|de)\s*(ayer|jueves|lunes|martes|mi[eé]rcoles|viernes|s[aá]bado|domingo)/.test(p)) return "reconciliacion_caja";
     if (/compra|venta|cambio|operaci[oó]n.*moneda|cu[aá]nto.*oper[eé]|volumen/.test(p)) return "compras_ventas";
     if (/transferencia|transf|cc\s+de\s+\w|cu[aá]nto\s+(mueve|movi[oó])/.test(p)) return "cc_cliente";
     if (/comisi[oó]n|fee|cuanto.*cobra|cuanto.*deja/.test(p)) return "comisiones";
@@ -11638,7 +11640,8 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ul
       const saldosDespues = snapPorFecha[fechaSnapDespues] || {};
 
       // TC: usar cotizaciones del estado de la app (ya en memoria), o fallback 1160
-      const tcRec = Number(cotizaciones?.tc || cotizaciones?.USD || 1160);
+      const cotizaciones = ultimoCierre?.cotizaciones || {};
+      const tcRec = Number(blueDe() || 1160);
 
       // ── Saldos CC por moneda hasta cada fecha ──────────────────────────────
       // Los clientes ya tienen sus movimientos cargados en memoria (c.movimientos).
@@ -11677,7 +11680,7 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ul
         const usd   = Number(saldos.USD  || 0);
         const usdt  = Number(saldos.USDT || 0);
         const eur   = Number(saldos.EUR  || 0) * Number(cotizaciones?.EUR || 1.1);
-        const brl   = Number(saldos.BRL  || 0) / Number(cotizaciones?.BRL || 6.0);
+        const brl   = Number(saldos.BRL  || 0) * Number(cotizaciones?.BRL || 0.17);
         const gbp   = Number(saldos.GBP  || 0) * Number(cotizaciones?.GBP || 1.25);
         const clp   = Number(saldos.CLP  || 0) / Number(cotizaciones?.CLP || 900);
         return ars + usd + usdt + eur + brl + gbp + clp;
@@ -12073,6 +12076,15 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ul
         const pf=perfiles&&perfiles[c.id]; if(!pf) return {cuenta:nomCli(c),perfil:null,nota:"Todavía no tiene perfil cargado"};
         return {cuenta:nomCli(c),operatoria:pf.tipo||null,monto_mensual:pf.cupo_mensual||null,tope_financiamiento:pf.tope_financiamiento||null,plazo_dias:pf.plazo_dias||null,cuando_cae:pf.dia_habitual||null,comision_pct:pf.comision_pct||null,comision_frecuencia:pf.comision_frec||null,endoso_pct:pf.endoso_pct??null,aguantamos_cheque:!!pf.aguantamos,notas:pf.nota||null};
       }
+      if(name==="recordar"){
+        const txt=String(input.texto||"").trim(); if(txt.length<5) return {error:"Texto muy corto"};
+        const {data,error}=await SB.from("asistente_memoria").insert({texto:txt,tema:String(input.tema||"")}).select().single();
+        if(error) return {error:"No se pudo guardar (¿falta correr migration_asistente_memoria.sql?): "+error.message};
+        return {ok:true,id:data?.id,mensaje:"Guardado en la memoria."};
+      }
+      if(name==="olvidar"){
+        const {error}=await SB.from("asistente_memoria").delete().eq("id",Number(input.id)); if(error) return {error:error.message}; return {ok:true};
+      }
       if(name==="calcular"){
         const ex=String(input.expresion||"").replace(/,/g,"."); if(!/^[0-9+\-*/().\s]+$/.test(ex)) return {error:"Expresión no válida; usá solo números, + - * / y paréntesis"};
         const v=Function('"use strict";return ('+ex+')')(); if(typeof v!=="number"||!isFinite(v)) return {error:"No se pudo calcular"}; return {resultado:v};
@@ -12101,7 +12113,7 @@ RECONCILIACIÓN DE CAJA (caja física + CCs — sin cierre formal):
 SEMÁNTICA DE LA LISTA MANUAL DEL USUARIO:
 - Un signo POSITIVO (+) en la lista del usuario = entró plata a la caja física.
 - Un signo NEGATIVO (-) en la lista del usuario = salió plata de la caja física.
-- "Tresor", "bóveda", "caja fuerte" = movimiento interno de billetes. NO es un cliente. Buscar en movimientosInternos; si no está, FALTA REGISTRAR como ajuste.
+- "bóveda" y "caja fuerte" = movimiento interno de billetes. OJO: "Tresor" también es el nombre de una cuenta corriente de cliente (CC de Tresor); si el movimiento figura en esa CC, tratalo como cliente, no como bóveda. Buscar en movimientosInternos; si no está, FALTA REGISTRAR como ajuste.
 - Los movimientos de clientes en efectivo están en varCCPorCliente: retiro_efectivo con impacta_caja=true = salió de caja (STS le dio efectivo al cliente); ingreso_dep con impacta_caja=true = entró a caja (cliente le dio efectivo a STS).
 DIRECCIÓN CORRECTA DE OPERACIONES DE CAMBIO (MUY IMPORTANTE):
 - STS compra USD al cliente = el cliente le entrega USD a STS y STS le entrega ARS → SALE ARS de caja → negativo en lista manual (ej: "Gino -3M" = le dimos $3M en ARS a Gino).
@@ -12182,8 +12194,12 @@ MOVIMIENTOS CC: ${JSON.stringify(ctx.movimientosCC)}
 GASTOS: ${JSON.stringify(ctx.gastos)}
 `;
 
-      const systemPrompt = `Sos el analista interno de STS, una casa de cambio en Buenos Aires. Respondés en español, directo y preciso. Sos el asistente de Manu (Manuel Salá), el dueño. Además de analista sos su consejero: podés razonar con él, comparar alternativas, advertir riesgos y proponer cómo seguir, con criterio de un buen analista financiero. Tenés herramientas para consultar cotizaciones, saldos de cuentas corrientes, cheques en cartera y perfiles de clientes, para calcular con exactitud y para generar archivos descargables (PDF, Excel, CSV) para los socios. Usalas en lugar de decir que no tenés un dato o de hacer cuentas de cabeza. Si Manu te pide un archivo (un plan de pago, un listado, un resumen para los socios), armalo con generar_archivo con los datos ya calculados y contale en pocas líneas qué incluye. Si te da un tipo de cambio propio (por ejemplo dolarizar a 1685) usalo en lugar del blue.
+      let memoriaTxt = "";
+      try{ const {data:mem}=await SB.from("asistente_memoria").select("id,texto,tema").order("id",{ascending:true}).limit(80); if(mem&&mem.length) memoriaTxt="\nLO QUE MANU YA TE ENSEÑÓ (memoria permanente; respetalo siempre y no se lo vuelvas a preguntar):\n"+mem.map(m=>"- (id "+m.id+") "+m.texto).join("\n")+"\n"; }catch(_e){}
 
+      const systemPrompt = `Sos el analista interno de STS, una casa de cambio en Buenos Aires. Respondés en español, directo y preciso. Sos el asistente de Manu (Manuel Salá), el dueño. Además de analista sos su consejero: podés razonar con él, comparar alternativas, advertir riesgos y proponer cómo seguir, con criterio de un buen analista financiero. Tenés herramientas para consultar cotizaciones, saldos de cuentas corrientes, cheques en cartera y perfiles de clientes, para calcular con exactitud y para generar archivos descargables (PDF, Excel, CSV) para los socios. Usalas en lugar de decir que no tenés un dato o de hacer cuentas de cabeza. Si Manu te pide un archivo (un plan de pago, un listado, un resumen para los socios), armalo con generar_archivo con los datos ya calculados y contale en pocas líneas qué incluye. Si te da un tipo de cambio propio (por ejemplo dolarizar a 1685) usalo en lugar del blue. Aprendés de Manu: cuando te corrija o te explique algo duradero (cómo trabajan con una cuenta, una regla, una preferencia de formato), guardalo con recordar y avisale en una línea que lo anotaste; no guardes datos del momento. Si algo ya está en tu memoria, aplicalo sin volver a preguntar. Cuando te pida un plan de pago o reparto, tené en cuenta también las cuentas a las que les debemos desde hace días (no solo las que nos deben) y proponé cuánto pagarles a esas, aclarando qué supuestos usaste.
+
+${memoriaTxt}
 CONTEXTO BASE:
 - Hoy: ${ctx.hoy} | Período analizado: ${ctx.periodoConsultado} (${ctx.rangoDesde} → ${ctx.rangoHasta})
 - Intención detectada: ${ctx.intencion}
@@ -12223,7 +12239,7 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
        El resultado final debe coincidir con snapDespues.saldosFisicos.ARS.
     B) CRUCE MANUAL VS SISTEMA — para cada ítem que anotó el usuario:
        Según el tipo de movimiento, buscá en la fuente correcta:
-       - Si menciona Tresor/bóveda/caja fuerte: es movimiento interno, buscá en movimientosInternos. Si no está, FALTA REGISTRAR como ajuste de caja interno.
+       - Si menciona bóveda/caja fuerte: es movimiento interno, buscá en movimientosInternos. Si no está, FALTA REGISTRAR como ajuste de caja interno.
        - Si menciona un cliente con signo positivo (le entregó a STS): buscá en varCCPorCliente[cliente] un ingreso_dep o ingreso_transf con ese monto.
        - Si menciona un cliente con signo negativo (STS le entregó): buscá en varCCPorCliente[cliente] un retiro_efectivo o retiro_transf con ese monto.
        - Si menciona un cheque: buscá en chequesCobrados.
@@ -12285,7 +12301,12 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
           if (paso === 7) respuesta = texto2 || "Llegué al límite de pasos; pedime de nuevo lo que falte.";
           continue;
         }
-        respuesta = texto2 || "Sin respuesta";
+        if (!texto2 && paso < 6) {
+          msgsApi.push({ role:"assistant", content:(data.content&&data.content.length?data.content:[{type:"text",text:"(sin texto)"}]) });
+          msgsApi.push({ role:"user", content:"No llegué a ver tu respuesta. Respondé ahora con el resultado y lo que haga falta." });
+          continue;
+        }
+        respuesta = texto2 || ("No obtuve respuesta del modelo (motivo: "+(data.stop_reason||"desconocido")+"). Probá reformular.");
         break;
       }
       setMensajes(prev => [...prev, { rol:"asistente", texto: respuesta, archivos }]);
