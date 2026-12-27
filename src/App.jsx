@@ -4106,7 +4106,7 @@ function AppInterna({ usuario }) {
       const msg="Cuenta: "+((c.nombre||"")+" "+(c.apellido||"")).trim()+"\n"+(ctxTxt?"Datos del sistema (solo como contexto, no los uses para completar campos que el dueño no mencionó):\n"+ctxTxt+"\n\n":"")+"Lo que cuenta el dueño:\n"+texto;
       const resp=await fetch("/api/anthropic",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:900,system:sys,messages:[{role:"user",content:msg}]})});
       const data=await resp.json(); if(!resp.ok) throw new Error(data?.error?.message||resp.statusText);
-      const raw=data.content?.[0]?.text||""; const i=raw.indexOf("{"), j=raw.lastIndexOf("}"); if(i<0||j<0) throw new Error("Respuesta sin formato");
+      const raw=(data.content||[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("\n"); const i=raw.indexOf("{"), j=raw.lastIndexOf("}"); if(i<0||j<0) throw new Error("Respuesta sin formato: "+(raw.slice(0,160)||"vacía ("+(data.stop_reason||"sin motivo")+")"));
       const r=JSON.parse(raw.slice(i,j+1));
       const nz=(v)=>v===null||v===undefined||v===""?null:v;
       setPerfilDraft(x=>{ const b=x||perfilVacio(); return {...b, tipo:nz(r.tipo)??b.tipo, cupo_mensual:nz(r.cupo_mensual)??b.cupo_mensual, plazo_dias:nz(r.plazo_dias)??b.plazo_dias, dia_habitual:nz(r.dia_habitual)??b.dia_habitual, comision_pct:nz(r.comision_pct)??b.comision_pct, comision_frec:nz(r.comision_frec)??b.comision_frec, endoso_pct:nz(r.endoso_pct)??b.endoso_pct, aguantamos:r.aguantamos===true?true:(r.aguantamos===false?false:b.aguantamos), alias:nz(r.alias)??b.alias}; });
@@ -12141,7 +12141,7 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
       }
 
       const data = await resp.json();
-      const respuesta = data.content?.[0]?.text || "Sin respuesta";
+      const respuesta = (data.content||[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("\n") || "Sin respuesta";
       setMensajes(prev => [...prev, { rol:"asistente", texto: respuesta }]);
     } catch(e) {
       setMensajes(prev => [...prev, { rol:"asistente", texto: `Error: ${e.message}` }]);
