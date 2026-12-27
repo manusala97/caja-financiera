@@ -12276,7 +12276,7 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             model: "claude-sonnet-5-5",
-            max_tokens: 4096,
+            max_tokens: 8000,
             system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
             tools: TOOLS_IA,
             messages: msgsApi
@@ -12288,14 +12288,13 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
         }
         const data = await resp.json();
         const texto2 = (data.content||[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("\n");
-        if (data.stop_reason === "tool_use") {
+        const usosTool = (data.content||[]).filter(b=>b&&b.type==="tool_use");
+        if (usosTool.length>0) {
           msgsApi.push({ role:"assistant", content:data.content });
           const resultados = [];
-          for (const bl of (data.content||[])) {
-            if (bl && bl.type === "tool_use") {
-              const out = await ejecutarTool(bl.name, bl.input, archivos);
-              resultados.push({ type:"tool_result", tool_use_id:bl.id, content:JSON.stringify(out) });
-            }
+          for (const bl of usosTool) {
+            const out = data.stop_reason === "max_tokens" ? { error:"Tu respuesta se cortó por largo antes de terminar esta herramienta; repetí la llamada con menos filas o dividila." } : await ejecutarTool(bl.name, bl.input, archivos);
+            resultados.push({ type:"tool_result", tool_use_id:bl.id, content:JSON.stringify(out) });
           }
           msgsApi.push({ role:"user", content:resultados });
           if (paso === 7) respuesta = texto2 || "Llegué al límite de pasos; pedime de nuevo lo que falte.";
