@@ -4126,6 +4126,106 @@ function AppInterna({ usuario }) {
     if(error){notify("No se pudo guardar el perfil (¿falta correr migration_cliente_perfil.sql?)",false);return;}
     setPerfiles(p=>({...p,[c.id]:row})); setPerfilAbierto(false); notify("Perfil guardado");
   };
+  const [planAcre, setPlanAcre] = useState("");
+  const [planTC, setPlanTC] = useState("1685");
+  const [planSel, setPlanSel] = useState({});
+  const [planMor, setPlanMor] = useState(false);
+  const planDatos = ()=>{
+    const blue=parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0;
+    const TC=parse(planTC)||blue||1;
+    const aUSDp=(m,v)=> m==="ARS"?v/TC:(m==="USD"||m==="USDT")?v:v*(parse(ultimoCierre?.cotizaciones?.[m])||0);
+    const acre=clientes.find(x=>String(x.id)===String(planAcre))||clientes.find(x=>/tr[ez]{1,2}or/i.test(((x.nombre||"")+" "+(x.apellido||""))));
+    let netoAcre=0, detAcre=[];
+    if(acre){ const sc=saldoCC(acre); MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(Math.abs(v)<0.005) return; const u=aUSDp(m.id,v); netoAcre+=u; detAcre.push({m:m.id,v,u}); }); }
+    const deuda=Math.max(0,-netoAcre);
+    const grupos={}; const filas=[];
+    clientes.forEach(c=>{
+      if(acre&&c.id===acre.id) return;
+      if(c.moroso&&!planMor) return;
+      const nom=((c.nombre||"")+" "+(c.apellido||"")).trim(); const sc=saldoCC(c); let net=0; const det=[];
+      MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(Math.abs(v)<0.005) return; net+=aUSDp(m.id,v); det.push(m.id+" "+fmt(Math.round(v))); });
+      const g=GRUPOS_CONTRAPARTE.find(g=>g.re.test(nom));
+      if(g){ const o=grupos[g.k]||(grupos[g.k]={key:"g:"+g.k,nombre:g.k+" (todas sus cuentas)",net:0,det:[],moroso:false}); o.net+=net; o.det.push(...det); }
+      else filas.push({key:"c:"+c.id,nombre:nom,net,det,moroso:!!c.moroso});
+    });
+    const deudores=[...filas,...Object.values(grupos)].filter(x=>x.net>1).sort((a,b)=>b.net-a.net);
+    const asign=(k)=>{ const v=parse(planSel[k]); return v>0?v:0; };
+    const asignado=deudores.reduce((a,x)=>a+asign(x.key),0);
+    return {acre,TC,deuda,netoAcre,detAcre,deudores,asign,asignado,falta:deuda-asignado};
+  };
+  const exportarPlanPago = async ()=>{
+    try{
+      const D=planDatos(); if(!D.acre){ notify("Elegí la cuenta a saldar",false); return; }
+      const filas=D.deudores.filter(x=>D.asign(x.key)>0); if(filas.length===0){ notify("Asigná montos a algún cliente",false); return; }
+      notify("Generando PDF...");
+      const [{jsPDF},{default:autoTable}] = await Promise.all([import("jspdf"),import("jspdf-autotable")]);
+      const doc=new jsPDF({unit:"pt",format:"a4"}); const PW=doc.internal.pageSize.getWidth(), PH=doc.internal.pageSize.getHeight(); const M=40;
+      const nomAcre=((D.acre.nombre||"")+" "+(D.acre.apellido||"")).trim();
+      doc.setFont("helvetica","bold"); doc.setFontSize(18); doc.setTextColor(15,23,42); doc.text("Plan de pago - "+nomAcre,M,M+10);
+      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(100,116,139); doc.text("STS Financiera  |  "+fechaLarga,M,M+26);
+      // resumen
+      const filasRes=D.detAcre.map(x=>[x.m==="ARS"?"Pesos (ARS)":x.m, (x.v<0?"Le debemos ":"Nos debe ")+(x.m==="ARS"?"$":"")+fmt(Math.abs(Math.round(x.v*100)/100)), (x.u<0?"- ":"")+"USD "+fmt(Math.abs(Math.round(x.u)))]);
+      filasRes.push([{content:"Saldo a cancelar con "+nomAcre,styles:{fontStyle:"bold"}},{content:"Pesos dolarizados a $"+fmt(D.TC),styles:{fontStyle:"italic"}},{content:"USD "+fmt(Math.round(D.deuda)),styles:{fontStyle:"bold",textColor:[185,28,28]}}]);
+      autoTable(doc,{startY:M+42,head:[["Moneda","Saldo actual","Equivalente en USD"]],body:filasRes,theme:"grid",margin:{left:M,right:M},styles:{font:"helvetica",fontSize:9,cellPadding:5,textColor:[30,41,59]},headStyles:{fillColor:[30,58,138],textColor:255,fontSize:8},columnStyles:{2:{halign:"right"}}});
+      let y=(doc.lastAutoTable?.finalY||M+90)+22;
+      doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.setTextColor(15,23,42); doc.text("Quién paga y cuánto",M,y);
+      const body=filas.map(x=>{ const u=D.asign(x.key); return [x.nombre, "USD "+fmt(Math.round(u)), "$"+fmt(Math.round(u*D.TC)), "USD "+fmt(Math.round(x.net))]; });
+      body.push([{content:"TOTAL",styles:{fontStyle:"bold"}},{content:"USD "+fmt(Math.round(D.asignado)),styles:{fontStyle:"bold"}},{content:"$"+fmt(Math.round(D.asignado*D.TC)),styles:{fontStyle:"bold"}},""]);
+      autoTable(doc,{startY:y+8,head:[["Cliente","A pagar (USD)","Equivalente en pesos","Deuda actual del cliente"]],body,theme:"grid",margin:{left:M,right:M},styles:{font:"helvetica",fontSize:9,cellPadding:5,textColor:[30,41,59]},headStyles:{fillColor:[30,58,138],textColor:255,fontSize:8},columnStyles:{1:{halign:"right"},2:{halign:"right"},3:{halign:"right"}}});
+      y=(doc.lastAutoTable?.finalY||y)+18;
+      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(71,85,105);
+      const resto=Math.round(D.falta);
+      doc.text(resto>0?"Falta cubrir: USD "+fmt(resto)+" de USD "+fmt(Math.round(D.deuda))+".":"Cubre la deuda de USD "+fmt(Math.round(D.deuda))+(resto<0?" (excedente USD "+fmt(-resto)+").":"."),M,y);
+      doc.text("Los equivalentes en pesos usan la cotización de $"+fmt(D.TC)+" por dólar.",M,y+13);
+      doc.setFontSize(7); doc.setTextColor(148,163,184); doc.text("Documento interno - STS Financiera",M,PH-24);
+      doc.save("Plan_de_pago_"+nomAcre.replace(/[^A-Za-z0-9]+/g,"_")+"_"+hoy+".pdf"); notify("PDF descargado ✓");
+    }catch(e){ console.error("PDF plan:",e); notify("Error al generar PDF: "+(e?.message||e),false); }
+  };
+  const renderPlanPago = ()=>{
+    const D=planDatos(); const nomAcre=D.acre?((D.acre.nombre||"")+" "+(D.acre.apellido||"")).trim():"—";
+    const inp={background:"#0a111d",border:"1px solid #26354f",borderRadius:6,padding:"6px 9px",color:"#e2e8f0",fontSize:13,fontFamily:"monospace",boxSizing:"border-box"};
+    const btn=(on)=>({padding:"6px 14px",borderRadius:7,background:"transparent",border:"1px solid "+(on||"#60a5fa"),color:on||"#60a5fa",fontSize:12,cursor:"pointer",fontFamily:"inherit"});
+    const pctC=D.deuda>0?Math.min(100,D.asignado/D.deuda*100):0;
+    const sugerir=()=>{ let resto=D.deuda; const sel={}; D.deudores.forEach(x=>{ if(resto<=0) return; const u=Math.min(x.net,resto); sel[x.key]=String(Math.round(u)); resto-=u; }); setPlanSel(sel); };
+    return (<div style={{maxWidth:980}}>
+      <div style={{fontSize:10,letterSpacing:3,color:"#60a5fa",marginBottom:4,fontWeight:600}}>PLAN DE PAGO A UN ACREEDOR</div>
+      <div style={{fontSize:12,color:"#94a3b8",marginBottom:16,lineHeight:1.6}}>Elegí la cuenta a la que le debemos, dolarizá lo que ella nos debe a un tipo de cambio y repartí el saldo entre los clientes que nos deben. Después descargás el archivo para los socios.</div>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"flex-end",marginBottom:16}}>
+        <div><div style={{fontSize:9,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",marginBottom:4}}>Cuenta a saldar</div>
+          <select value={D.acre?String(D.acre.id):""} onChange={e=>{setPlanAcre(e.target.value);setPlanSel({});}} style={{...inp,fontFamily:"inherit",minWidth:200}}>
+            <option value="">Elegir…</option>{[...clientes].sort((a,b)=>((a.nombre||"")+(a.apellido||"")).localeCompare((b.nombre||"")+(b.apellido||""))).map(c=>(<option key={c.id} value={c.id}>{((c.nombre||"")+" "+(c.apellido||"")).trim()}</option>))}
+          </select></div>
+        <div><div style={{fontSize:9,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",marginBottom:4}}>Dolarizar los pesos a ($)</div><input value={planTC} onChange={e=>setPlanTC(e.target.value)} style={{...inp,width:110}}/></div>
+        <label style={{fontSize:12,color:"#cbd5e1",display:"flex",gap:7,alignItems:"center",cursor:"pointer",paddingBottom:7}}><input type="checkbox" checked={planMor} onChange={e=>setPlanMor(e.target.checked)}/>Incluir morosos</label>
+      </div>
+      {D.acre&&(<div style={{padding:"13px 16px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740",marginBottom:16}}>
+        <div style={{fontSize:10,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase",marginBottom:8}}>Saldo con {nomAcre}</div>
+        {D.detAcre.map(x=>(<div key={x.m} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"4px 0",color:"#cbd5e1"}}><span>{x.m} · {x.v<0?"le debemos":"nos debe"} {x.m==="ARS"?"$":""}{fmt(Math.abs(Math.round(x.v)))}</span><span style={{fontFamily:"monospace",color:x.u<0?"#f59e0b":"#34d399"}}>{x.u<0?"-":"+"}USD {fmt(Math.abs(Math.round(x.u)))}{x.m==="ARS"?" (a $"+fmt(D.TC)+")":""}</span></div>))}
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:15,fontWeight:700,padding:"8px 0 0",marginTop:6,borderTop:"1px solid #1c2740",color:"#e8edf5"}}><span>{D.deuda>0?"Hay que pagarle":"No hay deuda con esta cuenta"}</span><span style={{fontFamily:"monospace",color:D.deuda>0?"#f87171":"#34d399"}}>USD {fmt(Math.round(D.deuda))}</span></div>
+      </div>)}
+      {D.acre&&D.deuda>0&&(<div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:8}}>
+          <div style={{fontSize:10,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase"}}>Clientes que nos deben · quién paga</div>
+          <div style={{display:"flex",gap:8}}><button onClick={sugerir} style={btn()}>Sugerir (de mayor a menor)</button><button onClick={()=>setPlanSel({})} style={btn("#64748b")}>Limpiar</button></div>
+        </div>
+        <div style={{height:8,borderRadius:4,background:"#16203a",overflow:"hidden",marginBottom:6}}><div style={{height:"100%",width:pctC+"%",background:D.falta<-1?"#f59e0b":D.falta<=1?"#34d399":"#60a5fa"}}/></div>
+        <div style={{fontSize:12,color:"#8fb0d0",marginBottom:12}}>Asignado <b style={{color:"#e8edf5"}}>USD {fmt(Math.round(D.asignado))}</b> de USD {fmt(Math.round(D.deuda))} · {D.falta>1?"falta USD "+fmt(Math.round(D.falta)):D.falta<-1?"te pasaste USD "+fmt(Math.round(-D.falta)):"cubierto"}</div>
+        <div style={{border:"1px solid #1c2740",borderRadius:10,overflow:"hidden"}}>
+          {D.deudores.length===0&&<div style={{padding:14,fontSize:12,color:"#6b7280"}}>No hay clientes con saldo a favor.</div>}
+          {D.deudores.map((x,i)=>{ const a=D.asign(x.key); const maxU=Math.min(x.net,Math.max(0,D.deuda-(D.asignado-a)));
+            return (<div key={x.key} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 14px",borderTop:i?"1px solid #16203a":"none",background:a>0?"rgba(96,165,250,0.06)":"transparent",flexWrap:"wrap"}}>
+              <div style={{flex:"1 1 200px",minWidth:0}}><div style={{fontSize:13,color:"#e2e8f0"}}>{x.nombre}{x.moroso&&<span style={{fontSize:9,color:"#f87171",marginLeft:7}}>MOROSO</span>}</div><div style={{fontSize:10.5,color:"#6b8aad"}}>{x.det.join(" · ")}</div></div>
+              <div style={{fontSize:12,color:"#34d399",fontFamily:"monospace",minWidth:110,textAlign:"right"}}>nos debe USD {fmt(Math.round(x.net))}</div>
+              <div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:11,color:"#6b8aad"}}>paga USD</span>
+                <input value={planSel[x.key]||""} onChange={e=>setPlanSel(p=>({...p,[x.key]:e.target.value}))} placeholder="0" style={{...inp,width:100,textAlign:"right"}}/>
+                <button onClick={()=>setPlanSel(p=>({...p,[x.key]:String(Math.round(maxU))}))} style={{...btn(),padding:"4px 9px",fontSize:11}}>máx</button></div>
+              <div style={{fontSize:11,color:"#6b8aad",fontFamily:"monospace",minWidth:120,textAlign:"right"}}>{a>0?"≈ $"+fmt(Math.round(a*D.TC)):""}</div>
+            </div>); })}
+        </div>
+        <button onClick={exportarPlanPago} style={{marginTop:16,padding:"10px 24px",borderRadius:8,background:"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>⬇ Descargar PDF para los socios</button>
+      </div>)}
+    </div>);
+  };
   const netoUSDDe = (c)=>{
     const blue=parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0; const sc=saldoCC(c); let n=0;
     MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(!v) return; if(m.id==="ARS") n+=blue>0?v/blue:0; else if(m.id==="USD"||m.id==="USDT") n+=v; else n+=v*(parse(ultimoCierre?.cotizaciones?.[m.id])||0); });
@@ -5722,6 +5822,7 @@ function AppInterna({ usuario }) {
     {id:"analisis",   label:"Análisis CPP",   c:"#f59e0b",  grupo:"Patrimonio"},
     {id:"fx",         label:"Exposición FX",  c:"#38bdf8",  grupo:"Patrimonio"},
     {id:"riesgo",     label:"Riesgo",         c:"#f87171",  grupo:"Patrimonio"},
+    {id:"plan",       label:"Plan de pago",   c:"#34d399",  grupo:"Patrimonio"},
     {id:"cierre",     label:cajaCerrada?"🔒 Cerrado":"Cierre", c:"#94a3b8", grupo:"Patrimonio"},
   ].filter(p=>rolUsuario==="admin"||p.id!=="cierre");
 
@@ -10657,6 +10758,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 
         {pant==="analisis"&&<PantallaAnalisis rolUsuario={rolUsuario}/>}
 
+        {pant==="plan"&&renderPlanPago()}
         {pant==="riesgo"&&(()=>{
           // ── Riesgo · de dónde viene la plata (fuentes) y dónde está (usos) ──
           const cotiz = parse(ultimoCierre?.cotiz_blue?.venta) || parse(ultimoCierre?.cotiz_blue?.compra) || parse(ultimoCierre?.cotizaciones?.ARS) || 0;
