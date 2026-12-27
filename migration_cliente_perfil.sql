@@ -14,3 +14,5 @@ create table if not exists public.cliente_perfil (
   updated_at    timestamptz not null default now()
 );
 alter table public.cliente_perfil disable row level security;
+
+alter table public.cliente_perfil add column if not exists tope_financiamiento numeric not null default 0;

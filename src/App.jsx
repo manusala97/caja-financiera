@@ -4102,24 +4102,25 @@ function AppInterna({ usuario }) {
     if(texto.length<15){ notify("Contame un poco más sobre cómo trabajás con esta cuenta",false); return; }
     setPerfilIA({cargando:true,res:null,error:""});
     try{
-      const sys="Sos el asistente de una casa de cambio y financiera de Buenos Aires. El dueño te cuenta, con sus palabras, cómo trabaja con una cuenta corriente de un cliente. Tu trabajo: (1) ordenar lo que dijo en campos concretos SIN inventar nada que no haya dicho, (2) resumirlo en 1-2 frases claras en español rioplatense, (3) proponer hasta 3 preguntas cortas y abiertas que ayuden a conocer mejor la relación con esa cuenta (cosas que faltan o que no quedaron claras: qué pasa si se atrasa, tope que no pasarían, cómo se dan cuenta de que va a pedir, qué cuidan). Respondé SOLO un JSON válido, sin texto extra ni markdown, con esta forma exacta: {\"resumen\":\"...\",\"tipo\":\"cheques_aguantados|fondeo|echeqs|otro|\",\"cupo_mensual\":numero|null,\"plazo_dias\":numero|null,\"dia_habitual\":\"...\"|null,\"comision_pct\":numero|null,\"comision_frec\":\"...\"|null,\"endoso_pct\":numero|null,\"aguantamos\":true|false|null,\"alias\":\"...\"|null,\"preguntas\":[\"...\"]}. Significados: cheques_aguantados = le damos plata contra cheque y se lo aguantamos sin depositar; fondeo = le fondeamos la cuenta y cobramos comisión; echeqs = nos coloca e-cheqs con cupo. Los montos van en pesos sin separadores (10 millones = 10000000). endoso_pct es lo que nos descuentan al depositar/endosar sus cheques (0 si dijo que no nos descuentan nada). Si algo no se dijo, null.";
+      const sys="Sos el asistente de una casa de cambio y financiera de Buenos Aires. El dueño te cuenta, con sus palabras, cómo trabaja con una cuenta corriente de un cliente. Tu trabajo: (1) ordenar lo que dijo en campos concretos SIN inventar nada que no haya dicho, (2) resumirlo en 1-2 frases claras en español rioplatense, (3) proponer hasta 3 preguntas cortas y abiertas que ayuden a conocer mejor la relación con esa cuenta (cosas que faltan o que no quedaron claras: qué pasa si se atrasa, tope que no pasarían, cómo se dan cuenta de que va a pedir, qué cuidan). Respondé SOLO un JSON válido, sin texto extra ni markdown, con esta forma exacta: {\"resumen\":\"...\",\"tipo\":\"cheques_aguantados|fondeo|echeqs|otro|\",\"cupo_mensual\":numero|null,\"tope_financiamiento\":numero|null,\"plazo_dias\":numero|null,\"dia_habitual\":\"...\"|null,\"comision_pct\":numero|null,\"comision_frec\":\"...\"|null,\"endoso_pct\":numero|null,\"aguantamos\":true|false|null,\"alias\":\"...\"|null,\"preguntas\":[\"...\"]}. Diferencia importante: cupo_mensual es cuánto dinero se mueve o se le da por mes; tope_financiamiento es el saldo máximo de deuda que toleramos tener con esa cuenta en un momento dado (una referencia, aunque a veces se supere). Si el dueño habla de no exceder X de financiamiento, eso es tope_financiamiento, NO cupo_mensual. Significados: cheques_aguantados = le damos plata contra cheque y se lo aguantamos sin depositar; fondeo = le fondeamos la cuenta y cobramos comisión; echeqs = nos coloca e-cheqs con cupo. Los montos van en pesos sin separadores (10 millones = 10000000). endoso_pct es lo que nos descuentan al depositar/endosar sus cheques (0 si dijo que no nos descuentan nada). Si algo no se dijo, null.";
       const msg="Cuenta: "+((c.nombre||"")+" "+(c.apellido||"")).trim()+"\n"+(ctxTxt?"Datos del sistema (solo como contexto, no los uses para completar campos que el dueño no mencionó):\n"+ctxTxt+"\n\n":"")+"Lo que cuenta el dueño:\n"+texto;
       const resp=await fetch("/api/anthropic",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-5-5",max_tokens:900,system:sys,messages:[{role:"user",content:msg}]})});
       const data=await resp.json(); if(!resp.ok) throw new Error(data?.error?.message||resp.statusText);
       const raw=(data.content||[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("\n"); const i=raw.indexOf("{"), j=raw.lastIndexOf("}"); if(i<0||j<0) throw new Error("Respuesta sin formato: "+(raw.slice(0,160)||"vacía ("+(data.stop_reason||"sin motivo")+")"));
       const r=JSON.parse(raw.slice(i,j+1));
       const nz=(v)=>v===null||v===undefined||v===""?null:v;
-      setPerfilDraft(x=>{ const b=x||perfilVacio(); return {...b, tipo:nz(r.tipo)??b.tipo, cupo_mensual:nz(r.cupo_mensual)??b.cupo_mensual, plazo_dias:nz(r.plazo_dias)??b.plazo_dias, dia_habitual:nz(r.dia_habitual)??b.dia_habitual, comision_pct:nz(r.comision_pct)??b.comision_pct, comision_frec:nz(r.comision_frec)??b.comision_frec, endoso_pct:nz(r.endoso_pct)??b.endoso_pct, aguantamos:r.aguantamos===true?true:(r.aguantamos===false?false:b.aguantamos), alias:nz(r.alias)??b.alias}; });
+      setPerfilDraft(x=>{ const b=x||perfilVacio(); return {...b, tipo:nz(r.tipo)??b.tipo, cupo_mensual:nz(r.cupo_mensual)??b.cupo_mensual, tope_financiamiento:nz(r.tope_financiamiento)??b.tope_financiamiento, plazo_dias:nz(r.plazo_dias)??b.plazo_dias, dia_habitual:nz(r.dia_habitual)??b.dia_habitual, comision_pct:nz(r.comision_pct)??b.comision_pct, comision_frec:nz(r.comision_frec)??b.comision_frec, endoso_pct:nz(r.endoso_pct)??b.endoso_pct, aguantamos:r.aguantamos===true?true:(r.aguantamos===false?false:b.aguantamos), alias:nz(r.alias)??b.alias}; });
       setPerfilIA({cargando:false,res:{resumen:r.resumen||"",preguntas:Array.isArray(r.preguntas)?r.preguntas.slice(0,3):[]},error:""});
     }catch(e){ setPerfilIA({cargando:false,res:null,error:String(e.message||e)}); }
   };
   useEffect(()=>{ setPerfilAbierto(false); setPerfilDraft(null); setPerfilIA({cargando:false,res:null,error:""}); },[clienteActivo]);
   const PERFIL_TIPOS = [["","Sin definir"],["cheques_aguantados","Le damos plata contra cheque y se lo aguantamos"],["fondeo","Le fondeamos la cuenta y cobramos comisión"],["echeqs","Nos coloca e-cheqs con cupo"],["otro","Otro"]];
-  const perfilVacio = ()=>({tipo:"",cupo_mensual:"",plazo_dias:"",dia_habitual:"",comision_pct:"",comision_frec:"",endoso_pct:"",aguantamos:false,alias:"",nota:""});
+  const perfilVacio = ()=>({tipo:"",cupo_mensual:"",tope_financiamiento:"",plazo_dias:"",dia_habitual:"",comision_pct:"",comision_frec:"",endoso_pct:"",aguantamos:false,alias:"",nota:""});
   const guardarPerfil = async (c)=>{
     const d=perfilDraft||perfilVacio(); const num=(v)=>{const x=parseFloat(String(v).replace(",","."));return isNaN(x)?null:x;};
-    const row={cliente_id:c.id,tipo:d.tipo||"",cupo_mensual:num(d.cupo_mensual)||0,plazo_dias:Math.round(num(d.plazo_dias)||0),dia_habitual:d.dia_habitual||"",comision_pct:num(d.comision_pct)||0,comision_frec:d.comision_frec||"",endoso_pct:num(d.endoso_pct),aguantamos:!!d.aguantamos,alias:(d.alias||"").trim(),nota:d.nota||"",updated_at:new Date().toISOString()};
-    const {error}=await SB.from("cliente_perfil").upsert(row,{onConflict:"cliente_id"});
+    const row={cliente_id:c.id,tipo:d.tipo||"",cupo_mensual:num(d.cupo_mensual)||0,tope_financiamiento:num(d.tope_financiamiento)||0,plazo_dias:Math.round(num(d.plazo_dias)||0),dia_habitual:d.dia_habitual||"",comision_pct:num(d.comision_pct)||0,comision_frec:d.comision_frec||"",endoso_pct:num(d.endoso_pct),aguantamos:!!d.aguantamos,alias:(d.alias||"").trim(),nota:d.nota||"",updated_at:new Date().toISOString()};
+    let {error}=await SB.from("cliente_perfil").upsert(row,{onConflict:"cliente_id"});
+    if(error&&/tope_financiamiento/i.test(error.message||"")){ const {tope_financiamiento,...sinTope}=row; ({error}=await SB.from("cliente_perfil").upsert(sinTope,{onConflict:"cliente_id"})); if(!error) notify("Guardado, pero falta correr el SQL del tope de financiamiento para que ese dato se conserve",false); }
     if(error){notify("No se pudo guardar el perfil (¿falta correr migration_cliente_perfil.sql?)",false);return;}
     setPerfiles(p=>({...p,[c.id]:row})); setPerfilAbierto(false); notify("Perfil guardado");
   };
@@ -4131,10 +4132,12 @@ function AppInterna({ usuario }) {
     const mesAct=new Date().toLocaleDateString("sv-SE").slice(0,7);
     const usadoMes=delCli.filter(d=>(d.fecha||"").slice(0,7)===mesAct).reduce((a,d)=>a+(d.nominal||0),0);
     const cupo=Number(pf?.cupo_mensual)||0; const pctCupo=cupo>0?usadoMes/cupo*100:0;
+    const tope=Number(pf?.tope_financiamiento)||0;
     // saldo neto en USD (todas las monedas)
     const blue=parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0;
     const sc=saldoCC(c); let netoUSD=0;
     MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(!v) return; if(m.id==="ARS") netoUSD+=blue>0?v/blue:0; else if(m.id==="USD"||m.id==="USDT") netoUSD+=v; else netoUSD+=v*(parse(ultimoCierre?.cotizaciones?.[m.id])||0); });
+    const deudaARS=netoUSD*blue; const pctTope=tope>0?deudaARS/tope*100:0;
     // historial
     const hace120=new Date(Date.now()-120*86400000).toLocaleDateString("sv-SE");
     const coms=(c.movimientos||[]).filter(m=>m.fecha>=hace120&&/^\s*comisi[oó]n/i.test(m.nota||""));
@@ -4156,7 +4159,7 @@ function AppInterna({ usuario }) {
     const kpi=(l,v,sub,col)=>(<div style={{padding:"11px 14px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740"}}><div style={{fontSize:9,letterSpacing:1.3,color:"#5d7494",textTransform:"uppercase"}}>{l}</div><div style={{fontSize:19,fontWeight:700,color:col||"#e8edf5",fontFamily:"monospace",marginTop:3}}>{v}</div>{sub&&<div style={{fontSize:10.5,color:"#6b8aad",marginTop:2}}>{sub}</div>}</div>);
     const fila=(l,v)=>v?(<div style={{display:"flex",justifyContent:"space-between",gap:12,padding:"7px 0",borderBottom:"1px solid #16203a",fontSize:12.5}}><span style={{color:"#6b8aad"}}>{l}</span><span style={{color:"#e2e8f0",textAlign:"right"}}>{v}</span></div>):null;
     const panel=(titulo,hijos)=>(<div style={{padding:"12px 15px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740"}}><div style={{fontSize:9.5,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase",marginBottom:6}}>{titulo}</div>{hijos}</div>);
-    const draftDe=(x)=>x?{tipo:x.tipo||"",cupo_mensual:x.cupo_mensual||"",plazo_dias:x.plazo_dias||"",dia_habitual:x.dia_habitual||"",comision_pct:x.comision_pct||"",comision_frec:x.comision_frec||"",endoso_pct:x.endoso_pct??"",aguantamos:!!x.aguantamos,alias:x.alias||"",nota:x.nota||""}:perfilVacio();
+    const draftDe=(x)=>x?{tipo:x.tipo||"",cupo_mensual:x.cupo_mensual||"",tope_financiamiento:x.tope_financiamiento||"",plazo_dias:x.plazo_dias||"",dia_habitual:x.dia_habitual||"",comision_pct:x.comision_pct||"",comision_frec:x.comision_frec||"",endoso_pct:x.endoso_pct??"",aguantamos:!!x.aguantamos,alias:x.alias||"",nota:x.nota||""}:perfilVacio();
     const D=perfilDraft||perfilVacio(); const set=(k,v)=>setPerfilDraft(x=>({...(x||perfilVacio()),[k]:v}));
     const usar=(k,v)=>{ if(!abierto){ setPerfilDraft({...draftDe(pf),[k]:v}); setPerfilAbierto(true);} else set(k,v); };
     const inp={background:"#0a111d",border:"1px solid #26354f",borderRadius:6,padding:"7px 10px",color:"#e2e8f0",fontSize:12.5,fontFamily:"inherit",width:"100%",boxSizing:"border-box"};
@@ -4182,11 +4185,16 @@ function AppInterna({ usuario }) {
       {/* Indicadores */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10,marginTop:10}}>
         {kpi("Saldo neto",(netoUSD>=0?"":"-")+"USD "+fmt(Math.round(Math.abs(netoUSD))),netoUSD>1?"nos debe":netoUSD<-1?"le debemos":"en cero",netoUSD>1?"#34d399":netoUSD<-1?"#f59e0b":"#e8edf5")}
+        {tope>0&&(<div style={{padding:"11px 14px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740"}}>
+          <div style={{fontSize:9,letterSpacing:1.3,color:"#5d7494",textTransform:"uppercase"}}>Financiamiento vs tope</div>
+          <div style={{fontSize:19,fontWeight:700,color:pctTope>100?"#f87171":pctTope>85?"#f59e0b":"#e8edf5",fontFamily:"monospace",marginTop:3}}>{Math.round(pctTope)}%</div>
+          <div style={{height:6,borderRadius:3,background:"#16203a",marginTop:6,overflow:"hidden"}}><div style={{height:"100%",width:Math.min(100,pctTope)+"%",background:pctTope>100?"#f87171":pctTope>85?"#f59e0b":"#34d399"}}/></div>
+          <div style={{fontSize:10.5,color:"#6b8aad",marginTop:4}}>${fmt(Math.round(Math.max(0,deudaARS)))} de ${fmt(tope)}</div></div>)}
         {cupo>0?(<div style={{padding:"11px 14px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740"}}>
           <div style={{fontSize:9,letterSpacing:1.3,color:"#5d7494",textTransform:"uppercase"}}>Cupo del mes</div>
           <div style={{fontSize:19,fontWeight:700,color:pctCupo>100?"#f87171":"#e8edf5",fontFamily:"monospace",marginTop:3}}>{Math.round(pctCupo)}%</div>
           <div style={{height:6,borderRadius:3,background:"#16203a",marginTop:6,overflow:"hidden"}}><div style={{height:"100%",width:Math.min(100,pctCupo)+"%",background:pctCupo>100?"#f87171":pctCupo>80?"#f59e0b":"#34d399"}}/></div>
-          <div style={{fontSize:10.5,color:"#6b8aad",marginTop:4}}>${fmt(Math.round(usadoMes))} de ${fmt(cupo)}</div></div>):kpi("Cupo del mes","—","sin cupo definido")}
+          <div style={{fontSize:10.5,color:"#6b8aad",marginTop:4}}>${fmt(Math.round(usadoMes))} de ${fmt(cupo)}</div></div>):(tope>0?null:kpi("Cupo del mes","—","sin cupo definido"))}
         {kpi("Plazo habitual",pf?.plazo_dias>0?pf.plazo_dias+" días":"—",pf?.dia_habitual||"")}
         {kpi("Endoso de sus cheques",pf?.endoso_pct!==null&&pf?.endoso_pct!==undefined?pf.endoso_pct+"%":"—",pf?.endoso_pct===0?"cobramos el nominal":"")}
       </div>
@@ -4195,6 +4203,7 @@ function AppInterna({ usuario }) {
         {panel("Cómo operamos",<div>
           {fila("Operatoria",tipoLbl&&pf?.tipo?tipoLbl:"")}
           {fila("Monto habitual",cupo>0?"$"+fmt(cupo)+" por mes":"")}
+          {fila("Tope de financiamiento",tope>0?"$"+fmt(tope)+" (referencia)":"")}
           {fila("Cuándo suele caer",pf?.dia_habitual)}
           {fila("Comisión",pf?.comision_pct>0?pf.comision_pct+"%"+(pf.comision_frec?" · "+pf.comision_frec:""):"")}
           {fila("Figura en cheques como",pf?.alias)}
@@ -4223,6 +4232,7 @@ function AppInterna({ usuario }) {
         const detectados=[
           D.tipo&&["Operatoria",(PERFIL_TIPOS.find(t=>t[0]===D.tipo)||[])[1]],
           D.cupo_mensual&&["Monto habitual","$"+fmt(Number(D.cupo_mensual))+" por mes"],
+          D.tope_financiamiento&&["Tope de financiamiento","$"+fmt(Number(D.tope_financiamiento))],
           D.plazo_dias&&["Plazo",D.plazo_dias+" días"],
           D.dia_habitual&&["Cuándo cae",D.dia_habitual],
           D.comision_pct&&["Comisión",D.comision_pct+"%"+(D.comision_frec?" · "+D.comision_frec:"")],
@@ -4258,6 +4268,7 @@ function AppInterna({ usuario }) {
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12,marginTop:10}}>
               <div style={{gridColumn:"1 / -1"}}><div style={lab}>Cómo operamos con esta cuenta</div><select value={D.tipo} onChange={e=>set("tipo",e.target.value)} style={inp}>{PERFIL_TIPOS.map(([k,l])=>(<option key={k} value={k}>{l}</option>))}</select></div>
               <div><div style={lab}>Monto habitual por mes ($)</div><input value={D.cupo_mensual} onChange={e=>set("cupo_mensual",e.target.value)} style={inp}/></div>
+              <div><div style={lab}>Tope de financiamiento ($, saldo máximo)</div><input value={D.tope_financiamiento} onChange={e=>set("tope_financiamiento",e.target.value)} style={inp}/></div>
               <div><div style={lab}>Plazo habitual (días)</div><input value={D.plazo_dias} onChange={e=>set("plazo_dias",e.target.value)} style={inp}/></div>
               <div><div style={lab}>Cuándo suele caer</div><input value={D.dia_habitual} onChange={e=>set("dia_habitual",e.target.value)} style={inp}/></div>
               <div><div style={lab}>Comisión que cobramos (%)</div><input value={D.comision_pct} onChange={e=>set("comision_pct",e.target.value)} style={inp}/></div>
