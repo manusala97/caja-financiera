@@ -11253,6 +11253,33 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 //  AGENTE IA — Middle Office Assistant
 // ══════════════════════════════════════════════════════════════════════════════
 
+// ── Excel manipulable: convierte texto "formato argentino" en números reales ──
+function celdaExcel(v){
+  if(typeof v==="number") return {v, z:Number.isInteger(v)?"#,##0":"#,##0.00"};
+  let t=String(v??"").replace(/\*\*|__|`/g,"").trim();
+  if(t==="") return {v:""};
+  let neg=false; if(/^\(.*\)$/.test(t)){ neg=true; t=t.slice(1,-1).trim(); }
+  let pref=""; const m=/^(-|−)?\s*(USD|US\$|U\$S|ARS|EUR|USDT|BRL|\$)?\s*(-|−)?\s*([\d.,]+)\s*(%)?$/i.exec(t);
+  if(!m) return {v:t};
+  const signo=(m[1]||m[3]); let num=m[4]; const pct=!!m[5];
+  if(!/\d/.test(num)) return {v:t};
+  if(num.includes(",")) num=num.replace(/\./g,"").replace(",","."); else if(/^\d{1,3}(\.\d{3})+$/.test(num)) num=num.replace(/\./g,"");
+  let n=Number(num); if(!isFinite(n)) return {v:t};
+  if(signo||neg) n=-n; if(pct) n=n/100;
+  const mon=(m[2]||"").toUpperCase(); const dec=/[.,]\d{1,}$/.test(m[4])&&!/^\d{1,3}(\.\d{3})+$/.test(m[4]);
+  let z=pct?"0.00%":(dec||!Number.isInteger(n)?"#,##0.00":"#,##0");
+  if(mon==="$") z='"$"'+z; else if(mon) z='"'+(mon==="US$"||mon==="U$S"?"USD":mon)+' "'+z;
+  return {v:n,z};
+}
+function hojaExcel(X,aoa,opts){
+  const ws=X.utils.aoa_to_sheet(aoa.map(r=>r.map(v=>celdaExcel(v).v)));
+  aoa.forEach((r,ri)=>r.forEach((v,ci)=>{ const c=celdaExcel(v); if(c.z&&typeof c.v==="number"){ const addr=X.utils.encode_cell({r:ri,c:ci}); if(ws[addr]){ ws[addr].t="n"; ws[addr].z=c.z; } } }));
+  const ncol=Math.max(0,...aoa.map(r=>r.length));
+  ws["!cols"]=Array.from({length:ncol},(_,i)=>({wch:Math.min(48,Math.max(11,...aoa.map(r=>String(celdaExcel(r[i]).v??"").length+2)))}));
+  if(opts&&opts.filtroDesde!==undefined&&aoa.length>opts.filtroDesde+1) ws["!autofilter"]={ref:X.utils.encode_range({s:{r:opts.filtroDesde,c:0},e:{r:aoa.length-1,c:ncol-1}})};
+  return ws;
+}
+
 // ── Herramientas del asistente (se ejecutan en el navegador con los datos de la app) ──
 const TOOLS_IA = [
   {name:"cotizaciones",description:"Devuelve la cotización del dólar blue (compra y venta) y los cruces de otras monedas del último cierre de caja. Usala siempre que haga falta convertir monedas.",input_schema:{type:"object",properties:{},required:[]}},
@@ -11262,7 +11289,7 @@ const TOOLS_IA = [
   {name:"recordar",description:"Guarda en la memoria permanente del asistente un dato duradero que Manu te enseña: una regla de cómo trabajan, una convención, una preferencia, una aclaración sobre un cliente o cuenta. Usala cuando Manu te corrige o te explica algo que conviene saber siempre. NO guardes datos del momento (cotización del día, un monto puntual).",input_schema:{type:"object",properties:{texto:{type:"string",description:"El dato, redactado claro y autosuficiente."},tema:{type:"string",description:"Etiqueta corta (opcional), ej: cuentas, cheques, formato."}},required:["texto"]}},
   {name:"olvidar",description:"Borra de la memoria un dato que ya no vale. Usá el id que figura en la lista de memoria.",input_schema:{type:"object",properties:{id:{type:"number"}},required:["id"]}},
   {name:"calcular",description:"Calculadora exacta. Usala para sumas, restas, multiplicaciones, divisiones y porcentajes en lugar de hacer cuentas de cabeza. Expresión con números (punto decimal), + - * / y paréntesis.",input_schema:{type:"object",properties:{expresion:{type:"string"}},required:["expresion"]}},
-  {name:"generar_archivo",description:"Genera un archivo descargable (pdf, xlsx o csv) para compartir con los socios u otras personas: planes de pago, listados, resúmenes. Pasá los datos ya calculados. El archivo aparece como botón de descarga en el chat.",input_schema:{type:"object",properties:{nombre:{type:"string",description:"Nombre del archivo sin extensión."},titulo:{type:"string"},formato:{type:"string",enum:["pdf","xlsx","csv"]},resumen:{type:"array",description:"Datos clave arriba de la tabla (etiqueta y valor).",items:{type:"object",properties:{etiqueta:{type:"string"},valor:{type:"string"}},required:["etiqueta","valor"]}},columnas:{type:"array",items:{type:"string"}},filas:{type:"array",items:{type:"array",items:{type:"string"}}},notas:{type:"string",description:"Texto al pie (opcional)."}},required:["nombre","titulo","formato","columnas","filas"]}}
+  {name:"generar_archivo",description:"Genera un archivo descargable (pdf, xlsx o csv) para compartir con los socios u otras personas: planes de pago, listados, resúmenes. Pasá los datos ya calculados. Para que el Excel sea manipulable: los importes van como NÚMEROS puros (sin $, sin USD, sin separadores de miles, con punto decimal), poné la moneda en el nombre de la columna o en otra columna, y las filas de total como una fila más con el número. El archivo aparece como botón de descarga en el chat.",input_schema:{type:"object",properties:{nombre:{type:"string",description:"Nombre del archivo sin extensión."},titulo:{type:"string"},formato:{type:"string",enum:["pdf","xlsx","csv"]},resumen:{type:"array",description:"Datos clave arriba de la tabla (etiqueta y valor).",items:{type:"object",properties:{etiqueta:{type:"string"},valor:{type:"string"}},required:["etiqueta","valor"]}},columnas:{type:"array",items:{type:"string"}},filas:{type:"array",items:{type:"array",items:{type:["string","number"]}}},notas:{type:"string",description:"Texto al pie (opcional)."}},required:["nombre","titulo","formato","columnas","filas"]}}
 ];
 function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ultimoCierre }) {
   const [abierto, setAbierto] = useState(false);
@@ -11977,12 +12004,7 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ul
 
     // datos = [{nombre, filas}] donde filas = array de arrays
     datos.forEach(({ nombre, filas }) => {
-      const ws = XLSX.utils.aoa_to_sheet(filas);
-      // Ancho automático de columnas
-      const cols = filas[0]?.map((_, i) => ({
-        wch: Math.max(...filas.map(r => String(r[i] ?? "").length), 10)
-      }));
-      if (cols) ws["!cols"] = cols;
+      const ws = hojaExcel(XLSX, filas, { filtroDesde: 0 });
       XLSX.utils.book_append_sheet(wb, ws, (nombre || "Reporte").slice(0, 31));
     });
     XLSX.writeFile(wb, nombreArchivo + ".xlsx");
@@ -11991,26 +12013,19 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ul
   // ── Extrae datos tabulares de la respuesta del agente ─────────────────────
   function extraerTablaDeRespuesta(texto) {
     const lineas = texto.split("\n");
-    const resultado = [];
-    let headers = null;
-
+    const bloques = []; let actual = null; let headers = null;
     for (const linea of lineas) {
       const trim = linea.trim();
-      if (!trim.startsWith("|")) continue;
-      // Separador tipo |---|---|
+      if (!trim.startsWith("|")) { if (actual && actual.length>1) bloques.push(actual); actual = null; headers = null; continue; }
       if (trim.replace(/[|\-:\s]/g, "") === "") continue;
-      const celdas = trim.split("|").map(c => c.trim()).filter(c => c !== "");
-      if (!headers) {
-        headers = celdas;
-      } else {
-        resultado.push(celdas);
-      }
+      const celdas = trim.replace(/^\||\|$/g,"").split("|").map(c => c.replace(/\*\*/g,"").trim());
+      if (!actual) { actual = [celdas]; headers = celdas; } else actual.push(celdas);
     }
-
-    if (headers && resultado.length > 0) {
-      return [headers, ...resultado];
-    }
-    return null;
+    if (actual && actual.length>1) bloques.push(actual);
+    if (bloques.length===0) return null;
+    const out = [];
+    bloques.forEach((b,i)=>{ if(i>0) out.push([]); out.push(...b); });
+    return out;
   }
 
   // ── Llama a Claude API ─────────────────────────────────────────────────────
@@ -12032,8 +12047,8 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ul
     } else if(formato==="xlsx"){
       if(!window.XLSX){ await new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); }); }
       const X=window.XLSX; const aoa=[]; if(titulo) aoa.push([titulo],[]); (resumen||[]).forEach(x=>aoa.push([x.etiqueta,x.valor])); if(resumen&&resumen.length) aoa.push([]);
-      aoa.push(cols); rows.forEach(r=>aoa.push(r.map(v=>{ const n=Number(String(v).replace(/\./g,"").replace(",",".")); return v!==""&&!isNaN(n)&&/^-?[\d.]+(,\d+)?$/.test(String(v))?n:v; }))); if(notas) aoa.push([],[notas]);
-      const ws=X.utils.aoa_to_sheet(aoa); ws["!cols"]=cols.map((_,i)=>({wch:Math.max(12,...rows.map(r=>String(r[i]).length))}));
+      const filaCab=aoa.length; aoa.push(cols); rows.forEach(r=>aoa.push(r)); if(notas) aoa.push([],[notas]);
+      const ws=hojaExcel(X,aoa,{filtroDesde:filaCab});
       const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws,"Hoja1"); const out=X.write(wb,{bookType:"xlsx",type:"array"});
       blob=new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
     } else {
