@@ -4126,6 +4126,44 @@ function AppInterna({ usuario }) {
     if(error){notify("No se pudo guardar el perfil (¿falta correr migration_cliente_perfil.sql?)",false);return;}
     setPerfiles(p=>({...p,[c.id]:row})); setPerfilAbierto(false); notify("Perfil guardado");
   };
+  const netoUSDDe = (c)=>{
+    const blue=parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0; const sc=saldoCC(c); let n=0;
+    MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(!v) return; if(m.id==="ARS") n+=blue>0?v/blue:0; else if(m.id==="USD"||m.id==="USDT") n+=v; else n+=v*(parse(ultimoCierre?.cotizaciones?.[m.id])||0); });
+    return {neto:n, blue};
+  };
+  const calcularAlertasPerfil = ()=>{
+    const out=[]; const mesAct=new Date().toLocaleDateString("sv-SE").slice(0,7); const dHoy=Number(new Date().toLocaleDateString("sv-SE").slice(8,10));
+    clientes.forEach(c=>{
+      const pf=perfiles[c.id]; if(!pf) return;
+      const nom=((c.nombre||"")+" "+(c.apellido||"")).trim(); const alias=(pf.alias||"").trim().toLowerCase();
+      const {neto,blue}=netoUSDDe(c);
+      const tope=Number(pf.tope_financiamiento)||0;
+      if(tope>0&&blue>0){ const deuda=neto*blue; const p=deuda/tope*100;
+        if(p>=100) out.push({nivel:3,id:c.id,cli:nom,texto:"pasó su tope de financiamiento: debe $"+fmt(Math.round(deuda))+" y el tope es $"+fmt(tope)+" ("+Math.round(p)+"%)"});
+        else if(p>=85) out.push({nivel:2,id:c.id,cli:nom,texto:"está cerca de su tope: "+Math.round(p)+"% ($"+fmt(Math.round(deuda))+" de $"+fmt(tope)+")"}); }
+      const cupo=Number(pf.cupo_mensual)||0; const dias=((pf.dia_habitual||"").match(/\b\d{1,2}\b/g)||[]).map(Number).filter(n=>n>=1&&n<=31);
+      if(cupo>0){
+        const usado=(diferidos||[]).filter(d=>{ const n=(d.cliente||"").trim().toLowerCase(); return n&&(n===nom.toLowerCase()||n===(c.nombre||"").trim().toLowerCase()||(alias&&n===alias))&&(d.fecha||"").slice(0,7)===mesAct; }).reduce((a,d)=>a+(d.nominal||0),0);
+        if(usado>cupo*1.2) out.push({nivel:2,id:c.id,cli:nom,texto:"este mes ya lleva $"+fmt(Math.round(usado))+" en cheques, por encima de lo habitual ($"+fmt(cupo)+")"});
+        else if(dias.length){ const mx=Math.max(...dias), mn=Math.min(...dias);
+          if(dHoy>=mn-2&&dHoy<=mx&&usado<cupo*0.5) out.push({nivel:1,id:c.id,cli:nom,texto:"se acerca el día en que suele pedir (el "+dias.join(" o ")+") y todavía no pidió: tené liquidez para ~$"+fmt(cupo)});
+          else if(dHoy>mx+3&&usado===0) out.push({nivel:2,id:c.id,cli:nom,texto:"suele pedir el "+dias.join(" o ")+" y este mes todavía no pidió nada"});
+          else if(dHoy>mx+3&&usado<cupo*0.7) out.push({nivel:1,id:c.id,cli:nom,texto:"este mes pidió menos de lo habitual: $"+fmt(Math.round(usado))+" contra $"+fmt(cupo)}); }
+      }
+    });
+    return out.sort((a,b)=>b.nivel-a.nivel);
+  };
+  const renderAlertasPerfil = ()=>{
+    const al=calcularAlertasPerfil(); if(al.length===0) return null;
+    const col={3:"#f87171",2:"#f59e0b",1:"#60a5fa"};
+    return (<div style={{marginBottom:18,padding:"12px 16px",borderRadius:10,background:"rgba(96,165,250,0.05)",border:"1px solid rgba(96,165,250,0.25)"}}>
+      <div style={{fontSize:10,letterSpacing:2,color:"#60a5fa",fontWeight:700,marginBottom:8}}>ALERTAS DE CUENTAS · {al.length}</div>
+      {al.map((a,i)=>(<div key={i} onClick={()=>{setClienteActivo(a.id);setPant("clientes");}} style={{display:"flex",gap:10,alignItems:"baseline",padding:"5px 0",cursor:"pointer",borderTop:i?"1px solid rgba(96,165,250,0.12)":"none"}}>
+        <span style={{width:8,height:8,borderRadius:"50%",background:col[a.nivel],flexShrink:0,marginTop:3}}/>
+        <span style={{fontSize:12.5,color:"#cbd5e1",lineHeight:1.5}}><b style={{color:"#e8edf5"}}>{a.cli}</b> {a.texto}</span>
+      </div>))}
+    </div>);
+  };
   const renderPerfilCliente = (c) => {
     const pf=perfiles[c.id]; const abierto=perfilAbierto;
     const nombreFull=((c.nombre||"")+" "+(c.apellido||"")).trim();
@@ -6157,6 +6195,7 @@ function AppInterna({ usuario }) {
           const tots=Object.fromEntries(MONEDAS.map(m=>[m.id,clientes.reduce((s,cl)=>s+saldoCC(cl)[m.id],0)]));
           return (
             <div>
+              {renderAlertasPerfil()}
               <div style={{marginBottom:24}}>
                 <div style={{fontSize:11,color:"#9ca3af",marginBottom:2,fontFamily:"'JetBrains Mono',monospace"}}>Buenos días —</div>
                 <div style={{fontSize:22,fontWeight:700,color:"#e2e8f0",letterSpacing:-.3}}>{fechaLarga}</div>
@@ -11204,7 +11243,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
         {pant==="libro"&&<PantallaMovimientos ops={ops} clientes={clientes} gastos={gastos} hoy={hoy} cajaIni={cajaIni} saldos={saldos} SB={SB}/>}
 
       </main>
-      <AgenteIA clientes={clientes} ops={ops} gastos={gastos} hoy={hoy} saldoCC={saldoCC} />
+      <AgenteIA clientes={clientes} ops={ops} gastos={gastos} hoy={hoy} saldoCC={saldoCC} perfiles={perfiles} />
     </div>
   );
 }
@@ -11213,7 +11252,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 // ══════════════════════════════════════════════════════════════════════════════
 //  AGENTE IA — Middle Office Assistant
 // ══════════════════════════════════════════════════════════════════════════════
-function AgenteIA({ clientes, ops, gastos, hoy, saldoCC }) {
+function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles }) {
   const [abierto, setAbierto] = useState(false);
   const [mensajes, setMensajes] = useState([
     { rol:"asistente", texto:"Hola! Soy tu asistente de middle office. Podés preguntarme sobre movimientos, operaciones, saldos de CCs o pedirme un resumen del día." }
@@ -12066,6 +12105,7 @@ CONTEXTO BASE:
 - Hoy: ${ctx.hoy} | Período analizado: ${ctx.periodoConsultado} (${ctx.rangoDesde} → ${ctx.rangoHasta})
 - Intención detectada: ${ctx.intencion}
 - Clientes con CC (saldos actuales): ${JSON.stringify(ctx.clientes.map(c=>({id:c.id,nombre:c.nombre,socio:c.socio,saldos:c.saldos})))}
+${(()=>{ const pfs=(clientes||[]).filter(c=>perfiles&&perfiles[c.id]).map(c=>{ const p=perfiles[c.id]; return {cliente:((c.nombre||"")+" "+(c.apellido||"")).trim(), operatoria:p.tipo||undefined, monto_mensual:p.cupo_mensual||undefined, tope_financiamiento:p.tope_financiamiento||undefined, plazo_dias:p.plazo_dias||undefined, cuando_cae:p.dia_habitual||undefined, comision_pct:p.comision_pct||undefined, comision_frec:p.comision_frec||undefined, endoso_pct:p.endoso_pct??undefined, aguantamos_cheque:p.aguantamos||undefined, como_trabajamos:p.nota||undefined}; }); return pfs.length?"\nPERFILES DE CLIENTES (cómo opera Manu con cada cuenta, lo cargó él; usalo como contexto para entender cada cliente):\n"+JSON.stringify(pfs)+"\n":""; })()}
 ${bloqueEspecifico}
 REGLAS GENERALES:
 - Nunca inventes datos. Solo usá lo que está en el contexto.
