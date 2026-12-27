@@ -4126,106 +4126,6 @@ function AppInterna({ usuario }) {
     if(error){notify("No se pudo guardar el perfil (¿falta correr migration_cliente_perfil.sql?)",false);return;}
     setPerfiles(p=>({...p,[c.id]:row})); setPerfilAbierto(false); notify("Perfil guardado");
   };
-  const [planAcre, setPlanAcre] = useState("");
-  const [planTC, setPlanTC] = useState("1685");
-  const [planSel, setPlanSel] = useState({});
-  const [planMor, setPlanMor] = useState(false);
-  const planDatos = ()=>{
-    const blue=parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0;
-    const TC=parse(planTC)||blue||1;
-    const aUSDp=(m,v)=> m==="ARS"?v/TC:(m==="USD"||m==="USDT")?v:v*(parse(ultimoCierre?.cotizaciones?.[m])||0);
-    const acre=clientes.find(x=>String(x.id)===String(planAcre))||clientes.find(x=>/tr[ez]{1,2}or/i.test(((x.nombre||"")+" "+(x.apellido||""))));
-    let netoAcre=0, detAcre=[];
-    if(acre){ const sc=saldoCC(acre); MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(Math.abs(v)<0.005) return; const u=aUSDp(m.id,v); netoAcre+=u; detAcre.push({m:m.id,v,u}); }); }
-    const deuda=Math.max(0,-netoAcre);
-    const grupos={}; const filas=[];
-    clientes.forEach(c=>{
-      if(acre&&c.id===acre.id) return;
-      if(c.moroso&&!planMor) return;
-      const nom=((c.nombre||"")+" "+(c.apellido||"")).trim(); const sc=saldoCC(c); let net=0; const det=[];
-      MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(Math.abs(v)<0.005) return; net+=aUSDp(m.id,v); det.push(m.id+" "+fmt(Math.round(v))); });
-      const g=GRUPOS_CONTRAPARTE.find(g=>g.re.test(nom));
-      if(g){ const o=grupos[g.k]||(grupos[g.k]={key:"g:"+g.k,nombre:g.k+" (todas sus cuentas)",net:0,det:[],moroso:false}); o.net+=net; o.det.push(...det); }
-      else filas.push({key:"c:"+c.id,nombre:nom,net,det,moroso:!!c.moroso});
-    });
-    const deudores=[...filas,...Object.values(grupos)].filter(x=>x.net>1).sort((a,b)=>b.net-a.net);
-    const asign=(k)=>{ const v=parse(planSel[k]); return v>0?v:0; };
-    const asignado=deudores.reduce((a,x)=>a+asign(x.key),0);
-    return {acre,TC,deuda,netoAcre,detAcre,deudores,asign,asignado,falta:deuda-asignado};
-  };
-  const exportarPlanPago = async ()=>{
-    try{
-      const D=planDatos(); if(!D.acre){ notify("Elegí la cuenta a saldar",false); return; }
-      const filas=D.deudores.filter(x=>D.asign(x.key)>0); if(filas.length===0){ notify("Asigná montos a algún cliente",false); return; }
-      notify("Generando PDF...");
-      const [{jsPDF},{default:autoTable}] = await Promise.all([import("jspdf"),import("jspdf-autotable")]);
-      const doc=new jsPDF({unit:"pt",format:"a4"}); const PW=doc.internal.pageSize.getWidth(), PH=doc.internal.pageSize.getHeight(); const M=40;
-      const nomAcre=((D.acre.nombre||"")+" "+(D.acre.apellido||"")).trim();
-      doc.setFont("helvetica","bold"); doc.setFontSize(18); doc.setTextColor(15,23,42); doc.text("Plan de pago - "+nomAcre,M,M+10);
-      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(100,116,139); doc.text("STS Financiera  |  "+fechaLarga,M,M+26);
-      // resumen
-      const filasRes=D.detAcre.map(x=>[x.m==="ARS"?"Pesos (ARS)":x.m, (x.v<0?"Le debemos ":"Nos debe ")+(x.m==="ARS"?"$":"")+fmt(Math.abs(Math.round(x.v*100)/100)), (x.u<0?"- ":"")+"USD "+fmt(Math.abs(Math.round(x.u)))]);
-      filasRes.push([{content:"Saldo a cancelar con "+nomAcre,styles:{fontStyle:"bold"}},{content:"Pesos dolarizados a $"+fmt(D.TC),styles:{fontStyle:"italic"}},{content:"USD "+fmt(Math.round(D.deuda)),styles:{fontStyle:"bold",textColor:[185,28,28]}}]);
-      autoTable(doc,{startY:M+42,head:[["Moneda","Saldo actual","Equivalente en USD"]],body:filasRes,theme:"grid",margin:{left:M,right:M},styles:{font:"helvetica",fontSize:9,cellPadding:5,textColor:[30,41,59]},headStyles:{fillColor:[30,58,138],textColor:255,fontSize:8},columnStyles:{2:{halign:"right"}}});
-      let y=(doc.lastAutoTable?.finalY||M+90)+22;
-      doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.setTextColor(15,23,42); doc.text("Quién paga y cuánto",M,y);
-      const body=filas.map(x=>{ const u=D.asign(x.key); return [x.nombre, "USD "+fmt(Math.round(u)), "$"+fmt(Math.round(u*D.TC)), "USD "+fmt(Math.round(x.net))]; });
-      body.push([{content:"TOTAL",styles:{fontStyle:"bold"}},{content:"USD "+fmt(Math.round(D.asignado)),styles:{fontStyle:"bold"}},{content:"$"+fmt(Math.round(D.asignado*D.TC)),styles:{fontStyle:"bold"}},""]);
-      autoTable(doc,{startY:y+8,head:[["Cliente","A pagar (USD)","Equivalente en pesos","Deuda actual del cliente"]],body,theme:"grid",margin:{left:M,right:M},styles:{font:"helvetica",fontSize:9,cellPadding:5,textColor:[30,41,59]},headStyles:{fillColor:[30,58,138],textColor:255,fontSize:8},columnStyles:{1:{halign:"right"},2:{halign:"right"},3:{halign:"right"}}});
-      y=(doc.lastAutoTable?.finalY||y)+18;
-      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(71,85,105);
-      const resto=Math.round(D.falta);
-      doc.text(resto>0?"Falta cubrir: USD "+fmt(resto)+" de USD "+fmt(Math.round(D.deuda))+".":"Cubre la deuda de USD "+fmt(Math.round(D.deuda))+(resto<0?" (excedente USD "+fmt(-resto)+").":"."),M,y);
-      doc.text("Los equivalentes en pesos usan la cotización de $"+fmt(D.TC)+" por dólar.",M,y+13);
-      doc.setFontSize(7); doc.setTextColor(148,163,184); doc.text("Documento interno - STS Financiera",M,PH-24);
-      doc.save("Plan_de_pago_"+nomAcre.replace(/[^A-Za-z0-9]+/g,"_")+"_"+hoy+".pdf"); notify("PDF descargado ✓");
-    }catch(e){ console.error("PDF plan:",e); notify("Error al generar PDF: "+(e?.message||e),false); }
-  };
-  const renderPlanPago = ()=>{
-    const D=planDatos(); const nomAcre=D.acre?((D.acre.nombre||"")+" "+(D.acre.apellido||"")).trim():"—";
-    const inp={background:"#0a111d",border:"1px solid #26354f",borderRadius:6,padding:"6px 9px",color:"#e2e8f0",fontSize:13,fontFamily:"monospace",boxSizing:"border-box"};
-    const btn=(on)=>({padding:"6px 14px",borderRadius:7,background:"transparent",border:"1px solid "+(on||"#60a5fa"),color:on||"#60a5fa",fontSize:12,cursor:"pointer",fontFamily:"inherit"});
-    const pctC=D.deuda>0?Math.min(100,D.asignado/D.deuda*100):0;
-    const sugerir=()=>{ let resto=D.deuda; const sel={}; D.deudores.forEach(x=>{ if(resto<=0) return; const u=Math.min(x.net,resto); sel[x.key]=String(Math.round(u)); resto-=u; }); setPlanSel(sel); };
-    return (<div style={{maxWidth:980}}>
-      <div style={{fontSize:10,letterSpacing:3,color:"#60a5fa",marginBottom:4,fontWeight:600}}>PLAN DE PAGO A UN ACREEDOR</div>
-      <div style={{fontSize:12,color:"#94a3b8",marginBottom:16,lineHeight:1.6}}>Elegí la cuenta a la que le debemos, dolarizá lo que ella nos debe a un tipo de cambio y repartí el saldo entre los clientes que nos deben. Después descargás el archivo para los socios.</div>
-      <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"flex-end",marginBottom:16}}>
-        <div><div style={{fontSize:9,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",marginBottom:4}}>Cuenta a saldar</div>
-          <select value={D.acre?String(D.acre.id):""} onChange={e=>{setPlanAcre(e.target.value);setPlanSel({});}} style={{...inp,fontFamily:"inherit",minWidth:200}}>
-            <option value="">Elegir…</option>{[...clientes].sort((a,b)=>((a.nombre||"")+(a.apellido||"")).localeCompare((b.nombre||"")+(b.apellido||""))).map(c=>(<option key={c.id} value={c.id}>{((c.nombre||"")+" "+(c.apellido||"")).trim()}</option>))}
-          </select></div>
-        <div><div style={{fontSize:9,letterSpacing:1,color:"#6b8aad",textTransform:"uppercase",marginBottom:4}}>Dolarizar los pesos a ($)</div><input value={planTC} onChange={e=>setPlanTC(e.target.value)} style={{...inp,width:110}}/></div>
-        <label style={{fontSize:12,color:"#cbd5e1",display:"flex",gap:7,alignItems:"center",cursor:"pointer",paddingBottom:7}}><input type="checkbox" checked={planMor} onChange={e=>setPlanMor(e.target.checked)}/>Incluir morosos</label>
-      </div>
-      {D.acre&&(<div style={{padding:"13px 16px",borderRadius:10,background:"#0d1420",border:"1px solid #1c2740",marginBottom:16}}>
-        <div style={{fontSize:10,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase",marginBottom:8}}>Saldo con {nomAcre}</div>
-        {D.detAcre.map(x=>(<div key={x.m} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"4px 0",color:"#cbd5e1"}}><span>{x.m} · {x.v<0?"le debemos":"nos debe"} {x.m==="ARS"?"$":""}{fmt(Math.abs(Math.round(x.v)))}</span><span style={{fontFamily:"monospace",color:x.u<0?"#f59e0b":"#34d399"}}>{x.u<0?"-":"+"}USD {fmt(Math.abs(Math.round(x.u)))}{x.m==="ARS"?" (a $"+fmt(D.TC)+")":""}</span></div>))}
-        <div style={{display:"flex",justifyContent:"space-between",fontSize:15,fontWeight:700,padding:"8px 0 0",marginTop:6,borderTop:"1px solid #1c2740",color:"#e8edf5"}}><span>{D.deuda>0?"Hay que pagarle":"No hay deuda con esta cuenta"}</span><span style={{fontFamily:"monospace",color:D.deuda>0?"#f87171":"#34d399"}}>USD {fmt(Math.round(D.deuda))}</span></div>
-      </div>)}
-      {D.acre&&D.deuda>0&&(<div>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:8}}>
-          <div style={{fontSize:10,letterSpacing:1.6,color:"#60a5fa",fontWeight:700,textTransform:"uppercase"}}>Clientes que nos deben · quién paga</div>
-          <div style={{display:"flex",gap:8}}><button onClick={sugerir} style={btn()}>Sugerir (de mayor a menor)</button><button onClick={()=>setPlanSel({})} style={btn("#64748b")}>Limpiar</button></div>
-        </div>
-        <div style={{height:8,borderRadius:4,background:"#16203a",overflow:"hidden",marginBottom:6}}><div style={{height:"100%",width:pctC+"%",background:D.falta<-1?"#f59e0b":D.falta<=1?"#34d399":"#60a5fa"}}/></div>
-        <div style={{fontSize:12,color:"#8fb0d0",marginBottom:12}}>Asignado <b style={{color:"#e8edf5"}}>USD {fmt(Math.round(D.asignado))}</b> de USD {fmt(Math.round(D.deuda))} · {D.falta>1?"falta USD "+fmt(Math.round(D.falta)):D.falta<-1?"te pasaste USD "+fmt(Math.round(-D.falta)):"cubierto"}</div>
-        <div style={{border:"1px solid #1c2740",borderRadius:10,overflow:"hidden"}}>
-          {D.deudores.length===0&&<div style={{padding:14,fontSize:12,color:"#6b7280"}}>No hay clientes con saldo a favor.</div>}
-          {D.deudores.map((x,i)=>{ const a=D.asign(x.key); const maxU=Math.min(x.net,Math.max(0,D.deuda-(D.asignado-a)));
-            return (<div key={x.key} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 14px",borderTop:i?"1px solid #16203a":"none",background:a>0?"rgba(96,165,250,0.06)":"transparent",flexWrap:"wrap"}}>
-              <div style={{flex:"1 1 200px",minWidth:0}}><div style={{fontSize:13,color:"#e2e8f0"}}>{x.nombre}{x.moroso&&<span style={{fontSize:9,color:"#f87171",marginLeft:7}}>MOROSO</span>}</div><div style={{fontSize:10.5,color:"#6b8aad"}}>{x.det.join(" · ")}</div></div>
-              <div style={{fontSize:12,color:"#34d399",fontFamily:"monospace",minWidth:110,textAlign:"right"}}>nos debe USD {fmt(Math.round(x.net))}</div>
-              <div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:11,color:"#6b8aad"}}>paga USD</span>
-                <input value={planSel[x.key]||""} onChange={e=>setPlanSel(p=>({...p,[x.key]:e.target.value}))} placeholder="0" style={{...inp,width:100,textAlign:"right"}}/>
-                <button onClick={()=>setPlanSel(p=>({...p,[x.key]:String(Math.round(maxU))}))} style={{...btn(),padding:"4px 9px",fontSize:11}}>máx</button></div>
-              <div style={{fontSize:11,color:"#6b8aad",fontFamily:"monospace",minWidth:120,textAlign:"right"}}>{a>0?"≈ $"+fmt(Math.round(a*D.TC)):""}</div>
-            </div>); })}
-        </div>
-        <button onClick={exportarPlanPago} style={{marginTop:16,padding:"10px 24px",borderRadius:8,background:"#12294a",border:"1px solid #60a5fa",color:"#60a5fa",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>⬇ Descargar PDF para los socios</button>
-      </div>)}
-    </div>);
-  };
   const netoUSDDe = (c)=>{
     const blue=parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0; const sc=saldoCC(c); let n=0;
     MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(!v) return; if(m.id==="ARS") n+=blue>0?v/blue:0; else if(m.id==="USD"||m.id==="USDT") n+=v; else n+=v*(parse(ultimoCierre?.cotizaciones?.[m.id])||0); });
@@ -5822,7 +5722,6 @@ function AppInterna({ usuario }) {
     {id:"analisis",   label:"Análisis CPP",   c:"#f59e0b",  grupo:"Patrimonio"},
     {id:"fx",         label:"Exposición FX",  c:"#38bdf8",  grupo:"Patrimonio"},
     {id:"riesgo",     label:"Riesgo",         c:"#f87171",  grupo:"Patrimonio"},
-    {id:"plan",       label:"Plan de pago",   c:"#34d399",  grupo:"Patrimonio"},
     {id:"cierre",     label:cajaCerrada?"🔒 Cerrado":"Cierre", c:"#94a3b8", grupo:"Patrimonio"},
   ].filter(p=>rolUsuario==="admin"||p.id!=="cierre");
 
@@ -10758,7 +10657,6 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 
         {pant==="analisis"&&<PantallaAnalisis rolUsuario={rolUsuario}/>}
 
-        {pant==="plan"&&renderPlanPago()}
         {pant==="riesgo"&&(()=>{
           // ── Riesgo · de dónde viene la plata (fuentes) y dónde está (usos) ──
           const cotiz = parse(ultimoCierre?.cotiz_blue?.venta) || parse(ultimoCierre?.cotiz_blue?.compra) || parse(ultimoCierre?.cotizaciones?.ARS) || 0;
@@ -11345,7 +11243,7 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
         {pant==="libro"&&<PantallaMovimientos ops={ops} clientes={clientes} gastos={gastos} hoy={hoy} cajaIni={cajaIni} saldos={saldos} SB={SB}/>}
 
       </main>
-      <AgenteIA clientes={clientes} ops={ops} gastos={gastos} hoy={hoy} saldoCC={saldoCC} perfiles={perfiles} />
+      <AgenteIA clientes={clientes} ops={ops} gastos={gastos} hoy={hoy} saldoCC={saldoCC} perfiles={perfiles} diferidos={diferidos} ultimoCierre={ultimoCierre} />
     </div>
   );
 }
@@ -11354,10 +11252,20 @@ SIN INTERESES — solo capital USD ${fmt(inv.monto)}
 // ══════════════════════════════════════════════════════════════════════════════
 //  AGENTE IA — Middle Office Assistant
 // ══════════════════════════════════════════════════════════════════════════════
-function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles }) {
+
+// ── Herramientas del asistente (se ejecutan en el navegador con los datos de la app) ──
+const TOOLS_IA = [
+  {name:"cotizaciones",description:"Devuelve la cotización del dólar blue (compra y venta) y los cruces de otras monedas del último cierre de caja. Usala siempre que haga falta convertir monedas.",input_schema:{type:"object",properties:{},required:[]}},
+  {name:"saldos_cuentas",description:"Lista los saldos actuales de las cuentas corrientes de clientes, por moneda, con el neto convertido a USD. Convención: saldo positivo = el cliente le debe a STS; negativo = STS le debe al cliente. Podés filtrar por nombre y fijar un tipo de cambio propio para los pesos (por ejemplo dolarizar a 1685).",input_schema:{type:"object",properties:{buscar:{type:"string",description:"Texto a buscar en el nombre de la cuenta (opcional)."},tc_ars:{type:"number",description:"Pesos por dólar para convertir los ARS a USD (opcional; si falta usa el dólar blue venta del último cierre)."},solo_con_saldo:{type:"boolean",description:"Si true (por defecto) omite cuentas en cero."}},required:[]}},
+  {name:"cheques_cartera",description:"Lista los cheques diferidos de la cartera con cliente, nominal, vencimiento, días, lo que se le pagó al cliente, el endoso (lo que nos descuentan al cobrarlos, 1,9% por defecto) y el valor neto a cobrar.",input_schema:{type:"object",properties:{cliente:{type:"string",description:"Filtrar por nombre de cliente (opcional)."},incluir_cobrados:{type:"boolean"}},required:[]}},
+  {name:"perfil_cliente",description:"Devuelve el perfil cargado de una cuenta: cómo se opera con ella, monto mensual, tope de financiamiento, plazo, comisión, endoso habitual y las notas de Manu.",input_schema:{type:"object",properties:{cliente:{type:"string"}},required:["cliente"]}},
+  {name:"calcular",description:"Calculadora exacta. Usala para sumas, restas, multiplicaciones, divisiones y porcentajes en lugar de hacer cuentas de cabeza. Expresión con números (punto decimal), + - * / y paréntesis.",input_schema:{type:"object",properties:{expresion:{type:"string"}},required:["expresion"]}},
+  {name:"generar_archivo",description:"Genera un archivo descargable (pdf, xlsx o csv) para compartir con los socios u otras personas: planes de pago, listados, resúmenes. Pasá los datos ya calculados. El archivo aparece como botón de descarga en el chat.",input_schema:{type:"object",properties:{nombre:{type:"string",description:"Nombre del archivo sin extensión."},titulo:{type:"string"},formato:{type:"string",enum:["pdf","xlsx","csv"]},resumen:{type:"array",description:"Datos clave arriba de la tabla (etiqueta y valor).",items:{type:"object",properties:{etiqueta:{type:"string"},valor:{type:"string"}},required:["etiqueta","valor"]}},columnas:{type:"array",items:{type:"string"}},filas:{type:"array",items:{type:"array",items:{type:"string"}}},notas:{type:"string",description:"Texto al pie (opcional)."}},required:["nombre","titulo","formato","columnas","filas"]}}
+];
+function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles, diferidos, ultimoCierre }) {
   const [abierto, setAbierto] = useState(false);
   const [mensajes, setMensajes] = useState([
-    { rol:"asistente", texto:"Hola! Soy tu asistente de middle office. Podés preguntarme sobre movimientos, operaciones, saldos de CCs o pedirme un resumen del día." }
+    { rol:"asistente", texto:"Hola! Soy tu asistente. Además de consultar movimientos, saldos y cheques, puedo hacer cuentas, aconsejarte y armar archivos para los socios (PDF, Excel o CSV). Contame qué necesitás, por ejemplo: \"armame un plan de pago para saldar Tresor, dolarizando los pesos a 1685, con lo que nos deben Alturria y otros\"." }
   ]);
   const [input, setInput] = useState("");
   const [cargando, setCargando] = useState(false);
@@ -12103,6 +12011,79 @@ function AgenteIA({ clientes, ops, gastos, hoy, saldoCC, perfiles }) {
   }
 
   // ── Llama a Claude API ─────────────────────────────────────────────────────
+  // ── Ejecución de herramientas ──────────────────────────────────────────────
+  const nomCli = (c)=>((c.nombre||"")+" "+(c.apellido||"")).trim();
+  const normTxt = (t)=>String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const blueDe = ()=> parse(ultimoCierre?.cotiz_blue?.venta)||parse(ultimoCierre?.cotiz_blue?.compra)||0;
+  const aUSDia = (m,v,tc)=> m==="ARS"?(tc>0?v/tc:0):(m==="USD"||m==="USDT")?v:v*(parse(ultimoCierre?.cotizaciones?.[m])||0);
+  const redondo = (n)=>Math.round(n*100)/100;
+  async function crearArchivo({nombre,titulo,formato,resumen,columnas,filas,notas}){
+    const base=String(nombre||"archivo").replace(/[^A-Za-z0-9 ._-]+/g,"").trim().replace(/\s+/g,"_")||"archivo";
+    const cols=(columnas||[]).map(String); const rows=(filas||[]).map(r=>cols.map((_,i)=>String((r||[])[i]??"")));
+    let blob, ext=formato;
+    if(formato==="csv"){
+      const esc=(v)=>'"'+String(v).replace(/"/g,'""')+'"';
+      const lineas=[]; if(titulo) lineas.push(esc(titulo)); (resumen||[]).forEach(x=>lineas.push([esc(x.etiqueta),esc(x.valor)].join(";"))); if(lineas.length) lineas.push("");
+      lineas.push(cols.map(esc).join(";")); rows.forEach(r=>lineas.push(r.map(esc).join(";"))); if(notas){lineas.push("");lineas.push(esc(notas));}
+      blob=new Blob(["\ufeff"+lineas.join("\r\n")],{type:"text/csv;charset=utf-8"});
+    } else if(formato==="xlsx"){
+      if(!window.XLSX){ await new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; sc.onload=res; sc.onerror=rej; document.head.appendChild(sc); }); }
+      const X=window.XLSX; const aoa=[]; if(titulo) aoa.push([titulo],[]); (resumen||[]).forEach(x=>aoa.push([x.etiqueta,x.valor])); if(resumen&&resumen.length) aoa.push([]);
+      aoa.push(cols); rows.forEach(r=>aoa.push(r.map(v=>{ const n=Number(String(v).replace(/\./g,"").replace(",",".")); return v!==""&&!isNaN(n)&&/^-?[\d.]+(,\d+)?$/.test(String(v))?n:v; }))); if(notas) aoa.push([],[notas]);
+      const ws=X.utils.aoa_to_sheet(aoa); ws["!cols"]=cols.map((_,i)=>({wch:Math.max(12,...rows.map(r=>String(r[i]).length))}));
+      const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws,"Hoja1"); const out=X.write(wb,{bookType:"xlsx",type:"array"});
+      blob=new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+    } else {
+      ext="pdf";
+      const [{jsPDF},{default:autoTable}]=await Promise.all([import("jspdf"),import("jspdf-autotable")]);
+      const doc=new jsPDF({orientation:cols.length>5?"landscape":"portrait",unit:"pt",format:"a4"}); const PH=doc.internal.pageSize.getHeight(); const M=40;
+      doc.setFont("helvetica","bold"); doc.setFontSize(17); doc.setTextColor(15,23,42); doc.text(String(titulo||base),M,M+8);
+      doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(100,116,139); doc.text("STS Financiera  |  "+hoy,M,M+23);
+      let y=M+38;
+      if(resumen&&resumen.length){ autoTable(doc,{startY:y,body:resumen.map(x=>[{content:String(x.etiqueta),styles:{fontStyle:"bold"}},String(x.valor)]),theme:"grid",margin:{left:M,right:M},styles:{font:"helvetica",fontSize:9,cellPadding:5,textColor:[30,41,59]},columnStyles:{0:{cellWidth:200}}}); y=(doc.lastAutoTable?.finalY||y)+16; }
+      autoTable(doc,{startY:y,head:[cols],body:rows,theme:"grid",margin:{left:M,right:M},styles:{font:"helvetica",fontSize:9,cellPadding:5,textColor:[30,41,59]},headStyles:{fillColor:[30,58,138],textColor:255,fontSize:8}});
+      if(notas){ const yy=(doc.lastAutoTable?.finalY||y)+16; doc.setFontSize(9); doc.setTextColor(71,85,105); doc.text(doc.splitTextToSize(String(notas),doc.internal.pageSize.getWidth()-2*M),M,yy); }
+      doc.setFontSize(7); doc.setTextColor(148,163,184); doc.text("Documento interno - STS Financiera",M,PH-24);
+      blob=doc.output("blob");
+    }
+    return {nombre:base+"_"+hoy+"."+ext, url:URL.createObjectURL(blob), filas:rows.length};
+  }
+  async function ejecutarTool(name,input,archivos){
+    input=input||{};
+    try{
+      if(name==="cotizaciones"){
+        return {fecha_cierre:ultimoCierre?.fecha||null, dolar_blue_venta:parse(ultimoCierre?.cotiz_blue?.venta)||null, dolar_blue_compra:parse(ultimoCierre?.cotiz_blue?.compra)||null, cruces_usd_por_unidad:ultimoCierre?.cotizaciones||{}};
+      }
+      if(name==="saldos_cuentas"){
+        const tc=Number(input.tc_ars)>0?Number(input.tc_ars):blueDe(); const q=normTxt(input.buscar||""); const soloSaldo=input.solo_con_saldo!==false;
+        const cuentas=[]; let total=0;
+        (clientes||[]).forEach(c=>{ const nom=nomCli(c); if(q&&!normTxt(nom).includes(q)) return; const sc=saldoCC(c); const saldos={}; let neto=0; MONEDAS.forEach(m=>{ const v=sc[m.id]||0; if(Math.abs(v)>=0.005){ saldos[m.id]=redondo(v); neto+=aUSDia(m.id,v,tc); } });
+          if(soloSaldo&&Object.keys(saldos).length===0) return; total+=neto;
+          cuentas.push({cuenta:nom,socio:c.socio||"",moroso:!!c.moroso,saldos,neto_usd:redondo(neto),sentido:neto>1?"nos debe":neto<-1?"le debemos":"en cero"}); });
+        cuentas.sort((a,b)=>Math.abs(b.neto_usd)-Math.abs(a.neto_usd));
+        return {convencion:"saldo positivo = la cuenta le debe a STS; negativo = STS le debe a la cuenta",tc_ars_usado:tc,cantidad:cuentas.length,neto_total_usd:redondo(total),cuentas:cuentas.slice(0,80)};
+      }
+      if(name==="cheques_cartera"){
+        const q=normTxt(input.cliente||""); const lista=(diferidos||[]).filter(d=>(input.incluir_cobrados||!d.cobrado)&&(!q||normTxt(d.cliente).includes(q)));
+        const filas=lista.map(d=>{ const fv=d.fechaAcr||d.fechaCobro||""; const dias=fv?Math.round((new Date(fv)-new Date(hoy))/86400000):null; return {cliente:(d.cliente||"").trim()||"Sin cliente",nominal:d.nominal,vence:fv,dias_para_cobro:dias,pagado_al_cliente:d.mFinal||null,endoso_pct:teDif(d),valor_neto_a_cobrar:redondo(valorDif(d)),cobrado:!!d.cobrado,manual:!!d.manual}; }).sort((a,b)=>String(a.vence).localeCompare(String(b.vence)));
+        return {cantidad:filas.length,total_nominal:redondo(filas.reduce((a,f)=>a+(f.nominal||0),0)),total_neto_a_cobrar:redondo(filas.reduce((a,f)=>a+f.valor_neto_a_cobrar,0)),cheques:filas.slice(0,120)};
+      }
+      if(name==="perfil_cliente"){
+        const q=normTxt(input.cliente||""); const c=(clientes||[]).find(x=>normTxt(nomCli(x)).includes(q)); if(!c) return {error:"No encontré esa cuenta"};
+        const pf=perfiles&&perfiles[c.id]; if(!pf) return {cuenta:nomCli(c),perfil:null,nota:"Todavía no tiene perfil cargado"};
+        return {cuenta:nomCli(c),operatoria:pf.tipo||null,monto_mensual:pf.cupo_mensual||null,tope_financiamiento:pf.tope_financiamiento||null,plazo_dias:pf.plazo_dias||null,cuando_cae:pf.dia_habitual||null,comision_pct:pf.comision_pct||null,comision_frecuencia:pf.comision_frec||null,endoso_pct:pf.endoso_pct??null,aguantamos_cheque:!!pf.aguantamos,notas:pf.nota||null};
+      }
+      if(name==="calcular"){
+        const ex=String(input.expresion||"").replace(/,/g,"."); if(!/^[0-9+\-*/().\s]+$/.test(ex)) return {error:"Expresión no válida; usá solo números, + - * / y paréntesis"};
+        const v=Function('"use strict";return ('+ex+')')(); if(typeof v!=="number"||!isFinite(v)) return {error:"No se pudo calcular"}; return {resultado:v};
+      }
+      if(name==="generar_archivo"){
+        const f=await crearArchivo(input); archivos.push({nombre:f.nombre,url:f.url}); return {ok:true,archivo:f.nombre,filas:f.filas,mensaje:"Archivo generado; Manu lo ve como botón de descarga en el chat."};
+      }
+      return {error:"Herramienta desconocida: "+name};
+    }catch(e){ return {error:String(e.message||e)}; }
+  }
+
   async function enviar() {
     const texto = input.trim();
     if (!texto || cargando) return;
@@ -12201,7 +12182,7 @@ MOVIMIENTOS CC: ${JSON.stringify(ctx.movimientosCC)}
 GASTOS: ${JSON.stringify(ctx.gastos)}
 `;
 
-      const systemPrompt = `Sos el analista interno de STS, una casa de cambio en Buenos Aires. Respondés en español, directo y preciso. Sos el asistente de Manu (Manuel Salá), el dueño.
+      const systemPrompt = `Sos el analista interno de STS, una casa de cambio en Buenos Aires. Respondés en español, directo y preciso. Sos el asistente de Manu (Manuel Salá), el dueño. Además de analista sos su consejero: podés razonar con él, comparar alternativas, advertir riesgos y proponer cómo seguir, con criterio de un buen analista financiero. Tenés herramientas para consultar cotizaciones, saldos de cuentas corrientes, cheques en cartera y perfiles de clientes, para calcular con exactitud y para generar archivos descargables (PDF, Excel, CSV) para los socios. Usalas en lugar de decir que no tenés un dato o de hacer cuentas de cabeza. Si Manu te pide un archivo (un plan de pago, un listado, un resumen para los socios), armalo con generar_archivo con los datos ya calculados y contale en pocas líneas qué incluye. Si te da un tipo de cambio propio (por ejemplo dolarizar a 1685) usalo en lugar del blue.
 
 CONTEXTO BASE:
 - Hoy: ${ctx.hoy} | Período analizado: ${ctx.periodoConsultado} (${ctx.rangoDesde} → ${ctx.rangoHasta})
@@ -12210,12 +12191,13 @@ CONTEXTO BASE:
 ${(()=>{ const pfs=(clientes||[]).filter(c=>perfiles&&perfiles[c.id]).map(c=>{ const p=perfiles[c.id]; return {cliente:((c.nombre||"")+" "+(c.apellido||"")).trim(), operatoria:p.tipo||undefined, monto_mensual:p.cupo_mensual||undefined, tope_financiamiento:p.tope_financiamiento||undefined, plazo_dias:p.plazo_dias||undefined, cuando_cae:p.dia_habitual||undefined, comision_pct:p.comision_pct||undefined, comision_frec:p.comision_frec||undefined, endoso_pct:p.endoso_pct??undefined, aguantamos_cheque:p.aguantamos||undefined, como_trabajamos:p.nota||undefined}; }); return pfs.length?"\nPERFILES DE CLIENTES (cómo opera Manu con cada cuenta, lo cargó él; usalo como contexto para entender cada cliente):\n"+JSON.stringify(pfs)+"\n":""; })()}
 ${bloqueEspecifico}
 REGLAS GENERALES:
-- Nunca inventes datos. Solo usá lo que está en el contexto.
+- Nunca inventes datos: si falta algo, consultalo con una herramienta; si ninguna lo tiene, decilo claramente. Para convertir monedas o sumar saldos usá las herramientas.
 - Números en formato argentino: puntos de miles, coma decimal (ej: $1.234.567,89).
 - Respondé siempre según el período consultado, no asumas que es hoy.
 - Si no hay datos para el período, decilo claramente.
 
 REGLAS CONTABLES DE CC:
+- CONVENCIÓN DE SALDOS (la que usa la app): saldo POSITIVO = el cliente le debe a STS; saldo NEGATIVO = STS le debe al cliente. Un retiro (DEBE) suma al saldo; un ingreso (HABER) lo resta. Cuando una cuenta tiene saldos en varias monedas, cada moneda tiene su propio signo.
 - ingreso_transf / ingreso_dep = el cliente recibió fondos (STS le debe más al cliente).
 - retiro_transf / retiro_efectivo = el cliente entregó fondos (cliente pagó a STS o retiró).
 - impacta_caja=true = tocó la caja física de STS. impacta_caja=false = movimiento entre CCs.
@@ -12266,39 +12248,47 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
 - comisiones: desglosá fee_cheqdia, fee_cheqdif, fee_transf, fee_canje, intermediación. Total en ARS.
 - general: respondé libremente con los datos disponibles.`;
 
-      const historial = nuevosMsgs.slice(-6).map(m => ({
+      const msgsApi = nuevosMsgs.slice(-10).map(m => ({
         role: m.rol === "usuario" ? "user" : "assistant",
         content: m.texto
       }));
-
-      const resp = await fetch("/api/anthropic", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "anthropic-beta": "prompt-caching-2024-07-31"
-        },
-        body: JSON.stringify({
-          model: "claude-sonnet-5-5",
-          max_tokens: 2048,
-          system: [
-            {
-              type: "text",
-              text: systemPrompt,
-              cache_control: { type: "ephemeral" }
+      const archivos = [];
+      let respuesta = "";
+      for (let paso = 0; paso < 8; paso++) {
+        const resp = await fetch("/api/anthropic", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: "claude-sonnet-5-5",
+            max_tokens: 4096,
+            system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
+            tools: TOOLS_IA,
+            messages: msgsApi
+          })
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(()=>({}));
+          throw new Error(err.error?.message || resp.statusText);
+        }
+        const data = await resp.json();
+        const texto2 = (data.content||[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("\n");
+        if (data.stop_reason === "tool_use") {
+          msgsApi.push({ role:"assistant", content:data.content });
+          const resultados = [];
+          for (const bl of (data.content||[])) {
+            if (bl && bl.type === "tool_use") {
+              const out = await ejecutarTool(bl.name, bl.input, archivos);
+              resultados.push({ type:"tool_result", tool_use_id:bl.id, content:JSON.stringify(out) });
             }
-          ],
-          messages: historial
-        })
-      });
-
-      if (!resp.ok) {
-        const err = await resp.json();
-        throw new Error(err.error?.message || resp.statusText);
+          }
+          msgsApi.push({ role:"user", content:resultados });
+          if (paso === 7) respuesta = texto2 || "Llegué al límite de pasos; pedime de nuevo lo que falte.";
+          continue;
+        }
+        respuesta = texto2 || "Sin respuesta";
+        break;
       }
-
-      const data = await resp.json();
-      const respuesta = (data.content||[]).filter(b=>b&&b.type==="text").map(b=>b.text||"").join("\n") || "Sin respuesta";
-      setMensajes(prev => [...prev, { rol:"asistente", texto: respuesta }]);
+      setMensajes(prev => [...prev, { rol:"asistente", texto: respuesta, archivos }]);
     } catch(e) {
       setMensajes(prev => [...prev, { rol:"asistente", texto: `Error: ${e.message}` }]);
     } finally {
@@ -12331,7 +12321,7 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
       {abierto && (
         <div style={{
           position:"fixed", bottom:88, right:24, zIndex:9998,
-          width:380, height:520, borderRadius:16,
+          width:"min(460px, calc(100vw - 32px))", height:"min(660px, calc(100vh - 110px))", borderRadius:16,
           background:"#0f1117", border:"1px solid #1e2535",
           boxShadow:"0 8px 40px rgba(0,0,0,0.6)",
           display:"flex", flexDirection:"column", overflow:"hidden"
@@ -12376,6 +12366,9 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
                 }}>
                   {m.texto}
                 </div>
+                {(m.archivos||[]).map((f,k)=>(
+                  <a key={k} href={f.url} download={f.nombre} style={{marginTop:5,padding:"6px 13px",borderRadius:8,border:"1px solid rgba(96,165,250,0.45)",background:"rgba(96,165,250,0.1)",color:"#93c5fd",fontSize:11,textDecoration:"none",fontWeight:600,display:"inline-flex",alignItems:"center",gap:6}}>⬇ {f.nombre}</a>
+                ))}
                 {m.rol==="asistente" && (() => {
                   const tabla = extraerTablaDeRespuesta(m.texto);
                   if (!tabla) return null;
@@ -12410,7 +12403,7 @@ FORMATO DE RESPUESTA SEGÚN INTENCIÓN:
             padding:"6px 12px", display:"flex", gap:6, flexWrap:"wrap",
             borderTop:"1px solid #1e2535"
           }}>
-            {["Resumen de hoy","Saldos CC","Ops del mes"].map(s => (
+            {["Resumen de hoy","Saldos CC","Cheques que vencen esta semana","¿Cuánto le debemos a Tresor?"].map(s => (
               <button key={s} onClick={() => { setInput(s); }}
                 style={{
                   padding:"3px 10px", borderRadius:20, fontSize:10,
